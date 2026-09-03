@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Fake Slurm cancellation. Marks the job cancelled so the following sacct read can confirm a
+# terminal state. FAKE_SLURM_IGNORE_CANCEL=1 simulates a cluster that accepts (or ignores) the
+# request without ever reaching a terminal state, which is what stop_unconfirmed must detect.
+set -u
+dir=${FAKE_SLURM_DIR:?FAKE_SLURM_DIR must point at a writable directory}
+mkdir -p "$dir" || exit 1
+printf 'scancel %s\n' "$*" >>"$dir/calls.log" || exit 1
+
+job=''
+for arg in "$@"; do
+  case $arg in
+    --*) ;;
+    *) job=$arg ;;
+  esac
+done
+[ -n "$job" ] || exit 0
+
+# Ignore array/step ids and unknown jobs exactly like a no-op scancel would.
+case $job in *[!0-9]*) exit 0 ;; esac
+[ -f "$dir/$job.state" ] || exit 0
+
+if [ "${FAKE_SLURM_IGNORE_CANCEL:-0}" != 1 ]; then
+  : >"$dir/$job.cancelled"
+  printf 'CANCELLED' >"$dir/$job.state"
+fi
+exit 0

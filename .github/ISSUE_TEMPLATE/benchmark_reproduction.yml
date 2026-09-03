@@ -1,0 +1,25 @@
+name: Benchmark Reproduction / Results
+description: Share an independent DeepResearch Bench reproduction, FACT run, or model comparison.
+labels: ["benchmark"]
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Model & Search Provider
+      placeholder: "e.g., deepseek-v4.1-flash + anysearch / tavily"
+    validations:
+      required: true
+  - type: input
+    id: judge
+    attributes:
+      label: Judge Configuration
+      placeholder: "e.g., official gpt-5.5 RACE + gpt-5.6-luna cleaner / FACT"
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: Results & Notes
+      description: Share command flags, task IDs, scores, wall-clock time, and any discrepancies.
+    validations:
+      required: true

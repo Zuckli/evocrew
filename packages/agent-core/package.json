@@ -1,0 +1,14 @@
+{
+  "name": "@harness/agent-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Layer 0: one agent runtime, driven by a declarative profile. No product vocabulary.",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@earendil-works/pi-agent-core": "1.4.0",
+    "@earendil-works/pi-coding-agent": "1.4.0",
+    "typebox": "1.3.27",
+    "zod": "^4.1.0"
+  }
+}

@@ -1,0 +1,28 @@
+name: Bug Report
+description: Report a reproducible bug in EvoCrew (API, Harness, Worker, DB, or Web UI).
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction Steps
+      placeholder: |
+        1. Command run (`npm run demo` / `docker compose up` / test file)
+        2. Exact inputs or API request
+        3. Observed error or log output
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      placeholder: "macOS 15 / Ubuntu 24.04 · Node 24.x · PostgreSQL 17.x"
+    validations:
+      required: true

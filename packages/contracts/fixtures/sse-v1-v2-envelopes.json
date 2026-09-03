@@ -1,0 +1,145 @@
+{
+  "name": "sse-v1-v2-envelopes",
+  "description": "v1 project/conversation 扁平 wire 保持不变；新 run-events v2 独立 schema_version 且禁止私有字段。",
+  "cases": [
+    {
+      "name": "accepts-legacy-project-sse-wire",
+      "schema": "legacyProjectSseWireSchema",
+      "valid": true,
+      "value": { "data": { "kind": "run.phase_changed", "phase": "running" }, "observed_at": "2025-01-06T08:00:00.000Z" }
+    },
+    {
+      "name": "accepts-conversation-sse-wire-v1",
+      "schema": "conversationSseWireEventSchema",
+      "valid": true,
+      "value": {
+        "event": "message.created",
+        "data": {
+          "message": {
+            "id": "msg_01HD1",
+            "seq": 3,
+            "role": "user",
+            "content": "desensitized message",
+            "status": "complete",
+            "decision_id": null,
+            "project_ref": null,
+            "command_id": "cmd_01HD1",
+            "created_at": "2025-01-06T08:00:00.000Z"
+          },
+          "backfilled": true,
+          "observed_at": "2025-01-06T08:00:00.000Z"
+        }
+      }
+    },
+    {
+      "name": "rejects-conversation-wire-without-observed-at",
+      "schema": "conversationSseWireEventSchema",
+      "valid": false,
+      "value": {
+        "event": "message.created",
+        "data": {
+          "message": {
+            "id": "msg_01HD1",
+            "seq": 3,
+            "role": "user",
+            "content": "desensitized message",
+            "status": "complete",
+            "decision_id": null,
+            "project_ref": null,
+            "command_id": "cmd_01HD1",
+            "created_at": "2025-01-06T08:00:00.000Z"
+          }
+        }
+      }
+    },
+    {
+      "name": "accepts-run-event-sse-wire-v2",
+      "schema": "runEventSseWireSchema",
+      "valid": true,
+      "value": {
+        "data": {
+          "schema_version": 2,
+          "stream_id": "project:prj_demo:run:v1",
+          "event_id": "evt_01HD2",
+          "source_key": "decision:dec_01HD2:proposed",
+          "project_id": "prj_demo",
+          "workitem_id": null,
+          "attempt_id": null,
+          "member_id": null,
+          "occurred_at": "2025-01-06T08:00:00.000Z",
+          "projection_revision": 17,
+          "kind": "decision.proposed",
+          "payload": {
+            "decision_id": "dec_01HD2",
+            "decision_revision": 1,
+            "decision": "new_project",
+            "requires_user_confirm": true,
+            "confirmation_reasons": ["low_confidence"],
+            "rationale": "desensitized rationale",
+            "evidence_refs": []
+          }
+        },
+        "observed_at": "2025-01-06T08:00:01.000Z"
+      }
+    },
+    {
+      "name": "rejects-run-event-without-schema-version",
+      "schema": "runEventSseWireSchema",
+      "valid": false,
+      "value": {
+        "data": {
+          "stream_id": "project:prj_demo:run:v1",
+          "event_id": "evt_01HD3",
+          "source_key": "run:prj_demo:phase",
+          "project_id": "prj_demo",
+          "workitem_id": null,
+          "attempt_id": null,
+          "member_id": null,
+          "occurred_at": "2025-01-06T08:00:00.000Z",
+          "projection_revision": 18,
+          "kind": "run.phase_changed",
+          "payload": {
+            "previous_phase": "queued",
+            "phase": "running",
+            "reason": "activation_claimed",
+            "delivery_ready": false,
+            "delivery_blockers": []
+          }
+        },
+        "observed_at": "2025-01-06T08:00:01.000Z"
+      }
+    },
+    {
+      "name": "rejects-run-event-with-thinking-payload",
+      "schema": "runEventSseWireSchema",
+      "valid": false,
+      "note": "白盒只公开动作摘要与证据；thinking 不得进入公共流",
+      "value": {
+        "data": {
+          "schema_version": 2,
+          "stream_id": "project:prj_demo:run:v1",
+          "event_id": "evt_01HD4",
+          "source_key": "tool:call_01HD4:finished",
+          "project_id": "prj_demo",
+          "workitem_id": "wi_demo",
+          "attempt_id": "atm_demo",
+          "member_id": "mbr_demo",
+          "occurred_at": "2025-01-06T08:00:00.000Z",
+          "projection_revision": 19,
+          "kind": "tool.finished",
+          "payload": {
+            "tool_call_id": "call_01HD4",
+            "effect_id": null,
+            "outcome": "succeeded",
+            "summary": "desensitized summary",
+            "error_code": null,
+            "evidence_refs": [],
+            "truncated": false,
+            "thinking": "private chain of thought"
+          }
+        },
+        "observed_at": "2025-01-06T08:00:01.000Z"
+      }
+    }
+  ]
+}

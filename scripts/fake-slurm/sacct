@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Fake Slurm accounting. Each read advances the job along $FAKE_SLURM_STEPS and persists the
+# resulting state, so the adapter can be driven through queued -> running -> terminal states.
+# A cancelled job (see ./scancel) reports CANCELLED regardless of progress.
+set -u
+dir=${FAKE_SLURM_DIR:?FAKE_SLURM_DIR must point at a writable directory}
+mkdir -p "$dir" || exit 1
+printf 'sacct %s\n' "$*" >>"$dir/calls.log" || exit 1
+
+want=''
+expect=0
+for arg in "$@"; do
+  if [ "$expect" = 1 ]; then want=$arg; expect=0; continue; fi
+  case $arg in
+    -j|--jobs) expect=1 ;;
+    -j*) want=${arg#-j} ;;
+    --jobs=*) want=${arg#*=} ;;
+    -j=*) want=${arg#*=} ;;
+    *) ;;
+  esac
+done
+
+[ -n "$want" ] || exit 0
+
+# Only base job ids are simulated; array/step ids like 1000.batch are intentionally ignored.
+case $want in *[!0-9]*) exit 0 ;; esac
+
+statefile="$dir/$want.state"
+[ -f "$statefile" ] || exit 0
+
+if [ -f "$dir/$want.cancelled" ]; then
+  printf '%s|CANCELLED|0:15\n' "$want"
+  exit 0
+fi
+
+steps=()
+if [ -f "$dir/$want.steps" ]; then
+  IFS=',' read -r -a steps <"$dir/$want.steps"
+fi
+if [ ${#steps[@]} -eq 0 ]; then
+  steps=(PENDING RUNNING COMPLETED)
+fi
+
+polls=$(cat "$dir/$want.polls" 2>/dev/null || printf 0)
+index=$polls
+last=$((${#steps[@]} - 1))
+[ "$index" -gt "$last" ] && index=$last
+state=${steps[$index]}
+printf '%s' "$((polls + 1))" >"$dir/$want.polls"
+printf '%s' "$state" >"$statefile"
+
+exitcode='0:0'
+case $state in
+  COMPLETED) exitcode='0:0' ;;
+  FAILED|NODE_FAIL|TIMEOUT|OUT_OF_MEMORY|PREEMPTED) exitcode='1:0' ;;
+esac
+printf '%s|%s|%s\n' "$want" "$state" "$exitcode"
+exit 0
