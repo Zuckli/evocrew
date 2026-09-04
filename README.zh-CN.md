@@ -29,6 +29,7 @@
 
 大多数 Multi-Agent 框架在每次任务时临时拉起一次性蜂群，任务一结束经验全部清零。EvoCrew 把 Agent 团队当作一个**持久化组织**：项目有终点，而团队编制、个人 `SKILL.md` 专长库、有界团队公约（`Team Playbook`）与审计账本留在 PostgreSQL 中，并在跨项目间通过夜间做梦整编（`__team_dream__`）持续沉淀复利。
 
+https://github.com/user-attachments/assets/0978e766-390a-4412-b63b-e972a407f221
 
 > *90 秒概念演示短片（原画版 `evocrew-launch.mp4` 见 [`v0.1.0` Release](https://github.com/Zuckli/evocrew/releases/tag/v0.1.0)）。宣传片呈现的是最终态产品界面构想；本仓库包含完整的 API / Harness / Worker 后端运行时、PostgreSQL 控制平面、内置 React/Vite 工作台 `apps/web`，以及面向 Plane CE 的可选 HTTP 协议集成。*
 
