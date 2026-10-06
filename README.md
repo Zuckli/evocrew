@@ -31,8 +31,6 @@
 
 https://github.com/user-attachments/assets/0978e766-390a-4412-b63b-e972a407f221
 
-> *90 秒概念演示短片（原画版见 [`v0.1.0` Release](https://github.com/Zuckli/evocrew/releases/tag/v0.1.0)）。宣传片呈现的是最终态产品界面构想；本仓库包含完整运行时、持久化控制平面与内置工作台。*
-
 ---
 
 ## 为什么做 EvoCrew
