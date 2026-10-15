@@ -29,7 +29,7 @@
 
 Most multi-agent frameworks spin up disposable swarms that forget everything once a task finishes. EvoCrew treats an agent team as a **durable organization**: projects finish, while the team stays—growing skills, sharing experience, and compounding across work.
 
-https://github.com/user-attachments/assets/0978e766-390a-4412-b63b-e972a407f221
+https://github.com/user-attachments/assets/fed116fd-30e6-41f4-9328-f471b3b5082f
 
 ---
 
