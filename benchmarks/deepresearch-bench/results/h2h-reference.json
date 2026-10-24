@@ -3,17 +3,17 @@
     "name": "WhaleCloud-DocChain_0612",
     "all100": {
       "n": 100,
-      "ours": 55.68,
+      "ours": 56.08,
       "their": 54.78,
-      "delta": 0.9,
+      "delta": 1.3,
       "W": 72,
       "L": 28
     },
     "zh50": {
       "n": 50,
-      "ours": 56.12,
+      "ours": 56.92,
       "their": 55.1,
-      "delta": 1.03,
+      "delta": 1.82,
       "W": 38,
       "L": 12
     },
@@ -30,17 +30,17 @@
     "name": "deep-dog-2",
     "all100": {
       "n": 100,
-      "ours": 55.68,
+      "ours": 56.08,
       "their": 54.32,
-      "delta": 1.37,
+      "delta": 1.76,
       "W": 79,
       "L": 21
     },
     "zh50": {
       "n": 50,
-      "ours": 56.12,
+      "ours": 56.92,
       "their": 54.63,
-      "delta": 1.49,
+      "delta": 2.29,
       "W": 38,
       "L": 12
     },
@@ -57,17 +57,17 @@
     "name": "bodhi",
     "all100": {
       "n": 100,
-      "ours": 55.68,
+      "ours": 56.08,
       "their": 54.07,
-      "delta": 1.61,
+      "delta": 2.01,
       "W": 78,
       "L": 22
     },
     "zh50": {
       "n": 50,
-      "ours": 56.12,
+      "ours": 56.92,
       "their": 54.6,
-      "delta": 1.53,
+      "delta": 2.32,
       "W": 38,
       "L": 12
     },
@@ -111,17 +111,17 @@
     "name": "dalpha-deepresearch",
     "all100": {
       "n": 100,
-      "ours": 55.68,
+      "ours": 56.08,
       "their": 53.09,
-      "delta": 2.59,
+      "delta": 2.99,
       "W": 95,
       "L": 5
     },
     "zh50": {
       "n": 50,
-      "ours": 56.12,
+      "ours": 56.92,
       "their": 53.36,
-      "delta": 2.76,
+      "delta": 3.56,
       "W": 46,
       "L": 4
     },
@@ -146,9 +146,9 @@
     },
     "zh50": {
       "n": 50,
-      "ours": 56.12,
+      "ours": 56.92,
       "their": 51.54,
-      "delta": 4.58,
+      "delta": 5.38,
       "W": 47,
       "L": 3
     },
@@ -165,17 +165,17 @@
     "name": "gemini-2.5-pro-deepresearch",
     "all100": {
       "n": 100,
-      "ours": 55.68,
+      "ours": 56.08,
       "their": 49.98,
-      "delta": 5.7,
+      "delta": 6.1,
       "W": 100,
       "L": 0
     },
     "zh50": {
       "n": 50,
-      "ours": 56.12,
+      "ours": 56.92,
       "their": 49.86,
-      "delta": 6.27,
+      "delta": 7.06,
       "W": 50,
       "L": 0
     },
@@ -192,17 +192,17 @@
     "name": "openai-deepresearch",
     "all100": {
       "n": 100,
-      "ours": 55.68,
+      "ours": 56.08,
       "their": 47.84,
-      "delta": 7.85,
+      "delta": 8.24,
       "W": 100,
       "L": 0
     },
     "zh50": {
       "n": 50,
-      "ours": 56.12,
+      "ours": 56.92,
       "their": 47.6,
-      "delta": 8.53,
+      "delta": 9.32,
       "W": 50,
       "L": 0
     },
@@ -219,17 +219,17 @@
     "name": "perplexity-Research",
     "all100": {
       "n": 100,
-      "ours": 55.68,
+      "ours": 56.08,
       "their": 43.05,
-      "delta": 12.63,
+      "delta": 13.03,
       "W": 100,
       "L": 0
     },
     "zh50": {
       "n": 50,
-      "ours": 56.12,
+      "ours": 56.92,
       "their": 41.91,
-      "delta": 14.21,
+      "delta": 15.01,
       "W": 50,
       "L": 0
     },
@@ -246,17 +246,17 @@
     "name": "grok-deeper-search",
     "all100": {
       "n": 100,
-      "ours": 55.68,
+      "ours": 56.08,
       "their": 41.22,
-      "delta": 14.46,
+      "delta": 14.86,
       "W": 100,
       "L": 0
     },
     "zh50": {
       "n": 50,
-      "ours": 56.12,
+      "ours": 56.92,
       "their": 40.76,
-      "delta": 15.36,
+      "delta": 16.16,
       "W": 50,
       "L": 0
     },

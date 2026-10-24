@@ -8,26 +8,26 @@
   "zh50": {
     "label": "ZH-50 (#1..#50)",
     "n": 50,
-    "overall": 0.5612455505707572,
-    "comprehensiveness": 0.5603989657026671,
-    "insight": 0.5784082087738854,
-    "instruction_following": 0.562900701284822,
-    "readability": 0.5173168850555357,
+    "overall": 0.5692288048577511,
+    "comprehensiveness": 0.5706585067757326,
+    "insight": 0.5850035941036943,
+    "instruction_following": 0.5704313450136561,
+    "readability": 0.5231475437506207,
     "gt50": 50,
-    "gt55": 26,
-    "gt60": 7,
-    "min": 0.5198646748780338,
-    "median": 0.5507679561964265,
+    "gt55": 35,
+    "gt60": 8,
+    "min": 0.5349538063510266,
+    "median": 0.5650163439042454,
     "max": 0.6410014202868236
   },
   "en50": {
     "label": "EN-50 (#51..#100)",
     "n": 50,
-    "overall": 0.5524373642778084,
-    "comprehensiveness": 0.555491012334769,
-    "insight": 0.571538290370539,
+    "overall": 0.5524373642778083,
+    "comprehensiveness": 0.5554910123347689,
+    "insight": 0.5715382903705389,
     "instruction_following": 0.5453099422006801,
-    "readability": 0.5096157084270589,
+    "readability": 0.509615708427059,
     "gt50": 50,
     "gt55": 22,
     "gt60": 2,
@@ -38,16 +38,16 @@
   "all100": {
     "label": "ALL-100 (#1..#100)",
     "n": 100,
-    "overall": 0.5568414574242828,
-    "comprehensiveness": 0.5579449890187181,
-    "insight": 0.574973249572212,
-    "instruction_following": 0.5541053217427508,
-    "readability": 0.5134662967412974,
+    "overall": 0.5608330845677796,
+    "comprehensiveness": 0.5630747595552509,
+    "insight": 0.5782709422371165,
+    "instruction_following": 0.5578706436071681,
+    "readability": 0.5163816260888396,
     "gt50": 100,
-    "gt55": 48,
-    "gt60": 9,
-    "min": 0.5198646748780338,
-    "median": 0.5482977033541796,
+    "gt55": 57,
+    "gt60": 10,
+    "min": 0.5211042540700754,
+    "median": 0.55414323726465,
     "max": 0.6410014202868236
   },
   "domain_en50": [
@@ -252,57 +252,75 @@
   ],
   "domain_all100": [
     {
-      "topic": "Religion",
+      "topic": "Crime & Law",
       "n": 2,
-      "overall": 57.32,
-      "comp": 58.57,
-      "insight": 58.46,
-      "inst": 57,
-      "read": 52.39
+      "overall": 57.84,
+      "comp": 57.79,
+      "insight": 58.88,
+      "inst": 59.44,
+      "read": 51.9
     },
     {
-      "topic": "Literature",
-      "n": 4,
-      "overall": 56.84,
-      "comp": 57.91,
-      "insight": 58.48,
-      "inst": 55.94,
-      "read": 51.24
+      "topic": "Religion",
+      "n": 2,
+      "overall": 57.45,
+      "comp": 58.62,
+      "insight": 58.67,
+      "inst": 57.29,
+      "read": 52.28
     },
     {
       "topic": "Science & Technology",
       "n": 16,
-      "overall": 56.82,
-      "comp": 56.75,
-      "insight": 58.21,
-      "inst": 57.21,
-      "read": 52.49
+      "overall": 57.22,
+      "comp": 57.16,
+      "insight": 58.62,
+      "inst": 57.61,
+      "read": 52.84
+    },
+    {
+      "topic": "Literature",
+      "n": 4,
+      "overall": 57.09,
+      "comp": 58.26,
+      "insight": 58.51,
+      "inst": 56.28,
+      "read": 51.81
     },
     {
       "topic": "Fashion & Beauty",
       "n": 2,
-      "overall": 56.72,
-      "comp": 57.34,
-      "insight": 57.66,
-      "inst": 56.97,
-      "read": 52.52
+      "overall": 56.83,
+      "comp": 57.35,
+      "insight": 57.86,
+      "inst": 57.04,
+      "read": 52.6
+    },
+    {
+      "topic": "Finance & Business",
+      "n": 14,
+      "overall": 56.71,
+      "comp": 56.93,
+      "insight": 58.09,
+      "inst": 56.4,
+      "read": 52.85
+    },
+    {
+      "topic": "Hardware",
+      "n": 4,
+      "overall": 56.61,
+      "comp": 56.82,
+      "insight": 58.46,
+      "inst": 55.94,
+      "read": 52.41
     },
     {
       "topic": "Industrial",
       "n": 4,
-      "overall": 56.58,
-      "comp": 56.69,
-      "insight": 58.84,
-      "inst": 55.85,
-      "read": 51.23
-    },
-    {
-      "topic": "Crime & Law",
-      "n": 2,
-      "overall": 56.45,
-      "comp": 56.21,
-      "insight": 56.86,
-      "inst": 58.61,
+      "overall": 56.5,
+      "comp": 56.78,
+      "insight": 58.53,
+      "inst": 55.66,
       "read": 51.75
     },
     {
@@ -313,15 +331,6 @@
       "insight": 58.39,
       "inst": 56.94,
       "read": 52.24
-    },
-    {
-      "topic": "Finance & Business",
-      "n": 14,
-      "overall": 56.32,
-      "comp": 56.52,
-      "insight": 57.8,
-      "inst": 56.05,
-      "read": 52.56
     },
     {
       "topic": "Entertainment",
@@ -335,20 +344,29 @@
     {
       "topic": "Software Development",
       "n": 10,
-      "overall": 55.86,
-      "comp": 56.06,
-      "insight": 57.41,
-      "inst": 56.31,
-      "read": 51.18
+      "overall": 55.99,
+      "comp": 56.2,
+      "insight": 57.56,
+      "inst": 56.42,
+      "read": 51.26
     },
     {
-      "topic": "Hardware",
-      "n": 4,
-      "overall": 55.81,
-      "comp": 55.4,
-      "insight": 57.96,
-      "inst": 55.09,
-      "read": 52.16
+      "topic": "Travel",
+      "n": 2,
+      "overall": 55.98,
+      "comp": 55.38,
+      "insight": 59.0,
+      "inst": 54.95,
+      "read": 51.04
+    },
+    {
+      "topic": "Health",
+      "n": 8,
+      "overall": 55.69,
+      "comp": 56.2,
+      "insight": 57.27,
+      "inst": 55.47,
+      "read": 50.99
     },
     {
       "topic": "Games",
@@ -360,15 +378,6 @@
       "read": 50.21
     },
     {
-      "topic": "Travel",
-      "n": 2,
-      "overall": 55.26,
-      "comp": 54.42,
-      "insight": 58.18,
-      "inst": 54.56,
-      "read": 50.64
-    },
-    {
       "topic": "Sports & Fitness",
       "n": 2,
       "overall": 55.03,
@@ -376,6 +385,15 @@
       "insight": 56.65,
       "inst": 54.06,
       "read": 51.17
+    },
+    {
+      "topic": "History",
+      "n": 4,
+      "overall": 55.01,
+      "comp": 54.85,
+      "insight": 57.5,
+      "inst": 53.31,
+      "read": 51.24
     },
     {
       "topic": "Art & Design",
@@ -387,22 +405,22 @@
       "read": 49.86
     },
     {
-      "topic": "Health",
-      "n": 8,
-      "overall": 54.94,
-      "comp": 55.07,
-      "insight": 56.77,
-      "inst": 54.78,
-      "read": 50.16
-    },
-    {
       "topic": "Education & Jobs",
       "n": 8,
-      "overall": 54.36,
-      "comp": 54.17,
-      "insight": 56.82,
-      "inst": 53.61,
-      "read": 50.68
+      "overall": 54.89,
+      "comp": 55.01,
+      "insight": 57.19,
+      "inst": 54.11,
+      "read": 50.98
+    },
+    {
+      "topic": "Food & Dining",
+      "n": 2,
+      "overall": 54.51,
+      "comp": 55.22,
+      "insight": 57.67,
+      "inst": 53.28,
+      "read": 49.21
     },
     {
       "topic": "Software",
@@ -414,15 +432,6 @@
       "read": 49.51
     },
     {
-      "topic": "History",
-      "n": 4,
-      "overall": 54.11,
-      "comp": 54.01,
-      "insight": 56.3,
-      "inst": 52.67,
-      "read": 50.81
-    },
-    {
       "topic": "Home & Hobbies",
       "n": 2,
       "overall": 54.03,
@@ -432,22 +441,13 @@
       "read": 50.33
     },
     {
-      "topic": "Food & Dining",
-      "n": 2,
-      "overall": 53.22,
-      "comp": 53.85,
-      "insight": 57.32,
-      "inst": 50.94,
-      "read": 48.79
-    },
-    {
       "topic": "Social Life",
       "n": 2,
-      "overall": 52.12,
-      "comp": 51.51,
-      "insight": 54.66,
-      "inst": 52.55,
-      "read": 48.05
+      "overall": 52.97,
+      "comp": 53.08,
+      "insight": 55.22,
+      "inst": 53.17,
+      "read": 48.34
     }
   ],
   "top5_en": [
@@ -517,65 +517,65 @@
   "top5_all": [
     {
       "id": 14,
-      "lang": "zh",
       "topic": "Science & Technology",
-      "overall": 64.1
+      "overall": 64.1,
+      "lang": "zh"
     },
     {
       "id": 2,
-      "lang": "zh",
       "topic": "Finance & Business",
-      "overall": 62.71
+      "overall": 62.71,
+      "lang": "zh"
     },
     {
       "id": 16,
-      "lang": "zh",
       "topic": "Software Development",
-      "overall": 61.97
+      "overall": 61.97,
+      "lang": "zh"
     },
     {
       "id": 12,
-      "lang": "zh",
       "topic": "Science & Technology",
-      "overall": 61.65
+      "overall": 61.65,
+      "lang": "zh"
     },
     {
       "id": 20,
-      "lang": "zh",
       "topic": "Software Development",
-      "overall": 61.42
+      "overall": 61.42,
+      "lang": "zh"
     }
   ],
   "bottom5_all": [
     {
-      "id": 24,
-      "lang": "zh",
-      "topic": "Education & Jobs",
-      "overall": 51.99
-    },
-    {
-      "id": 48,
-      "lang": "zh",
-      "topic": "Food & Dining",
-      "overall": 52
-    },
-    {
-      "id": 50,
-      "lang": "zh",
-      "topic": "Social Life",
-      "overall": 52.11
-    },
-    {
       "id": 62,
-      "lang": "en",
       "topic": "Science & Technology",
-      "overall": 52.11
+      "overall": 52.11,
+      "lang": "en"
     },
     {
       "id": 100,
-      "lang": "en",
       "topic": "Social Life",
-      "overall": 52.13
+      "overall": 52.13,
+      "lang": "en"
+    },
+    {
+      "id": 70,
+      "topic": "Software Development",
+      "overall": 52.18,
+      "lang": "en"
+    },
+    {
+      "id": 94,
+      "topic": "Transportation",
+      "overall": 52.6,
+      "lang": "en"
+    },
+    {
+      "id": 69,
+      "topic": "Software Development",
+      "overall": 53.16,
+      "lang": "en"
     }
   ]
 }

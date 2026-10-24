@@ -144,7 +144,7 @@ function buildAblationForestSvg() {
   });
 
   // Footer note
-  out.push(`  <text x="28" y="${H - 18}" font-size="11" fill="#64748B">Win/Loss/Tie (W/L/T) threshold: ±0.05pp. Positive gain concentrates in Insight (+1.79pp) &amp; Comprehensiveness (+1.45pp); Readability (−1.98pp) reflects length/density trade-off.</text>`);
+  out.push(`  <text x="28" y="${H - 18}" font-size="11" fill="#64748B">Win/Loss/Tie (W/L/T) threshold: ±0.05pp. Positive gain concentrates in Insight (+2.30pp) &amp; Comprehensiveness (+1.91pp); Readability (−1.62pp) reflects length/density trade-off.</text>`);
   out.push(`</svg>`);
   return out.join('\n') + '\n';
 }
@@ -254,7 +254,7 @@ function buildEfficiencyVsQualitySvg() {
     });
   });
 
-  out.push(`  <text x="28" y="${H - 16}" font-size="11" fill="#64748B">Note: Bar width in Panel 1 encodes Insight score; vertical marker denotes Overall RACE score. Untuned zero-start v0.1 baseline (deepseek-v4.1-flash); full 100-task mean: 55.68%.</text>`);
+  out.push(`  <text x="28" y="${H - 16}" font-size="11" fill="#64748B">Note: Bar width in Panel 1 encodes Insight score; vertical marker denotes Overall RACE score. Untuned zero-start v0.1 baseline (deepseek-v4.1-flash); full 100-task mean: 56.08%.</text>`);
   out.push(`</svg>`);
   return out.join('\n') + '\n';
 }
@@ -348,7 +348,7 @@ function buildEvolutionSvg() {
   // ZH / EN split divider at #50.5 (labels safely below cap line)
   const xSplit = xFor(50.5);
   out.push(`  <line x1="${xSplit.toFixed(1)}" y1="${top}" x2="${xSplit.toFixed(1)}" y2="${top + plotH}" stroke="#CBD5E1" stroke-width="1.3" stroke-dasharray="4 4"/>`);
-  out.push(`  <text x="${(xSplit - 10).toFixed(1)}" y="${(yCap + 20).toFixed(1)}" text-anchor="end" font-size="10.5" font-weight="600" fill="#64748B">← ZH-50 (56.12%)</text>`);
+  out.push(`  <text x="${(xSplit - 10).toFixed(1)}" y="${(yCap + 20).toFixed(1)}" text-anchor="end" font-size="10.5" font-weight="600" fill="#64748B">← ZH-50 (56.92%)</text>`);
   out.push(`  <text x="${(xSplit + 10).toFixed(1)}" y="${(yCap + 20).toFixed(1)}" text-anchor="start" font-size="10.5" font-weight="600" fill="#64748B">EN-50 (55.24%) →</text>`);
 
   // Skill area & line
