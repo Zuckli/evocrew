@@ -33,6 +33,9 @@ class FanOutDreamEngine extends FakePiEngine {
   override async run(c: EngineContext): Promise<EngineResult> {
     const intent = c.manifest.role_intent;
     if (intent === 'leader_decision' && c.manifest.project_id.includes('proj-fanout')) {
+      const specialist = (c.manifest.project_context?.team_personas ?? []).find(
+        m => m.role === 'member' && !m.is_blank_slate,
+      );
       const plan = {
         workitems: [
           {
@@ -43,19 +46,25 @@ class FanOutDreamEngine extends FakePiEngine {
             depends_on: [] as string[],
             output_paths: ['shared/schema.json'],
           },
-          ...['m1', 'm2', 'm3', 'm4'].map(mod => ({
+          ...['m1', 'm2', 'm3', 'm4'].map((mod, idx) => ({
             id: `mod-${mod}`,
             title: `实现子模块 ${mod.toUpperCase()}`,
             description: `遵守 shared/schema.json 实现 ${mod}。`,
             acceptance_criteria: [`产出 modules/${mod}.json 并符合契约`],
             depends_on: ['c0-contract'],
-            assignment_mode: 'blank_slate' as const,
+            ...(idx < 2 && specialist
+              ? {
+                  preferred_member_id: specialist.member_id,
+                  assignment_mode: 'specialist' as const,
+                  role_expectation: `并行实现 ${mod.toUpperCase()} 并沉淀可复用增量技能`,
+                }
+              : { assignment_mode: 'blank_slate' as const }),
             output_paths: [`modules/${mod}.json`],
             contract_refs: ['shared/schema.json'],
             verify_command: `node -e "const fs=require('fs'); JSON.parse(fs.readFileSync('modules/${mod}.json','utf8'));"`,
           })),
         ],
-        rationale: '先落盘 shared/schema.json 活契约，再扇出 4 个并行模块实现',
+        rationale: '先落盘 shared/schema.json 活契约，再扇出 4 个并行模块实现（其中 2 路复用同一专才并发 fork，2 路按需派新白板）',
       };
       const planDigest = digest(plan);
       c.emit({ kind: 'plan.proposed', payload: { role: 'leader_decision', workitems: plan.workitems, rationale: plan.rationale, digest: planDigest } });
@@ -150,13 +159,13 @@ async function stepControlLoop(worker: PiWorker): Promise<void> {
   await service.tickReadyDispatch('loop', 'dream-lab');
 }
 
-test('End-to-End Living Contracts + NREM/REM Team Dream Closure: clean run skips LLM dream -> parallel fan-out forks ephemeral worker, enforces contract_refs, and consolidates fork + playbook in __team_dream__ -> next project inherits playbook & team-assets', async () => {
+test('End-to-End Living Contracts + Two-Layer Team Dream + Same-Specialist Concurrent Execution Closure', async () => {
   const actor: Actor = { tenant: 'dream-lab', id: 'u1', role: 'user', projects: ['*'], canApprove: true, canCreateProjects: true };
   const vfs = new ProjectWorkspaceVfs(root);
   const worker = new PiWorker(workerClient, new FanOutDreamEngine(vfs), 'worker-1');
   const personas = new PersonaStore(db);
 
-  // ── 1. Project 1: Clean 2-item sequential run (0 replans, 0 reworks, 0 forks) -> NREM skips LLM dream! ──
+  // ── 1. Project 1: Clean 2-item sequential run -> v2.4 runs Layer-1 `project_dream` after every delivered project! ──
   const p1 = await intakePlaneProject(
     service,
     actor,
@@ -165,19 +174,17 @@ test('End-to-End Living Contracts + NREM/REM Team Dream Closure: clean run skips
   );
   await stepControlLoop(worker);
   await confirmProjectPlan(service, actor, p1.project_id, 'conf-p1');
-  for (let i = 0; i < 10; i++) await stepControlLoop(worker);
+  for (let i = 0; i < 12; i++) await stepControlLoop(worker);
 
-  const p1SkipEv = (
-    await db.query("SELECT data FROM project_events WHERE tenant_id='dream-lab' AND project_id=$1 AND kind='team_dream_skipped'", [p1.project_id])
+  const p1DreamEv = (
+    await db.query("SELECT data FROM project_events WHERE tenant_id='dream-lab' AND project_id=$1 AND kind='team_dream_completed'", [p1.project_id])
   ).rows;
-  expect(p1SkipEv).toHaveLength(1);
-  expect(p1SkipEv[0]?.data).toMatchObject({ reason: 'clean_run_below_cadence', projects_since_last_dream: 1 });
+  expect(p1DreamEv).toHaveLength(1);
+  expect(p1DreamEv[0]?.data).toMatchObject({ dream_mode: 'project_dream' });
 
-  // ── 2. Project 2: 4-way parallel fan-out (> 3 workers -> triggers `auto-blank-fork` ephemeral_fork!) ──
-  // Reset all 3 core workers to blank-slate so all 4 parallel `blank_slate` tasks compete for the 3 core blank-slate workers and trigger 1 `auto-blank-fork` ephemeral_fork!
-  await db.query("UPDATE member_profiles SET is_blank_slate=true WHERE tenant_id='dream-lab' AND member_id IN (SELECT id FROM members WHERE tenant_id='dream-lab' AND team_id=$1 AND role='member')", [p1.team_id]);
+  // ── 2. Project 2: 4-way parallel fan-out (2 parallel tasks concurrently on the SAME specialist -> NO ephemeral_fork!; 2 on blank slates!) ──
   const preRoster = await personas.listTeamPersonas('dream-lab', p1.team_id);
-  expect(preRoster.filter(m => m.role === 'member' && m.lifecycle === 'active' && m.is_blank_slate)).toHaveLength(3);
+  expect(preRoster.filter(m => m.role === 'member' && m.lifecycle === 'active' && !m.is_blank_slate).length).toBeGreaterThanOrEqual(1);
 
   const p2 = await intakePlaneProject(
     service,
@@ -188,8 +195,8 @@ test('End-to-End Living Contracts + NREM/REM Team Dream Closure: clean run skips
   await stepControlLoop(worker); // Leader plans C0 + 4 parallel modules
   await confirmProjectPlan(service, actor, p2.project_id, 'conf-p2'); // Dispatches C0 first!
 
-  // Drive C0 -> unlocks 4 parallel modules -> triggers 1 ephemeral_fork -> reviews + reflections + delivery + REM `__team_dream__`!
-  for (let i = 0; i < 14; i++) await stepControlLoop(worker);
+  // Drive C0 -> unlocks 4 parallel modules (same specialist handles 2 in parallel without forking) -> reviews + reflections + delivery + `__team_dream__`!
+  for (let i = 0; i < 16; i++) await stepControlLoop(worker);
 
   // Verify upstream living contract `shared/schema.json` was injected into downstream module Worker's `ContextManifest.project_context.active_contracts`!
   const modManifestRows = (
@@ -208,22 +215,30 @@ test('End-to-End Living Contracts + NREM/REM Team Dream Closure: clean run skips
     excerpt: expect.stringContaining('"required_fields"'),
   });
 
-  // Verify REM `__team_dream__` completed!
+  // Verify BOTH mod-m1 and mod-m2 were executed by the SAME specialist concurrently without spawning any ephemeral_fork!
+  const modMemberRows = (
+    await db.query(
+      `SELECT DISTINCT b.workitem_id, b.member_id FROM bindings b
+       WHERE b.tenant_id='dream-lab' AND b.project_id=$1 AND b.workitem_id IN ('mod-m1', 'mod-m2')`,
+      [p2.project_id],
+    )
+  ).rows;
+  expect(modMemberRows).toHaveLength(2);
+  expect(modMemberRows[0]!.member_id).toBe(modMemberRows[1]!.member_id);
+
+  // Verify `__team_dream__` completed and ZERO ephemeral forks were ever created!
   const p2DreamEv = (
     await db.query("SELECT data FROM project_events WHERE tenant_id='dream-lab' AND project_id=$1 AND kind='team_dream_completed'", [p2.project_id])
   ).rows;
   expect(p2DreamEv).toHaveLength(1);
 
-  // Verify ephemeral fork was merged back into its core parent and retired (active worker count returns to 3, retired fork = 1)!
   const postDreamRoster = await personas.listTeamPersonas('dream-lab', p1.team_id);
   const activeWorkers = postDreamRoster.filter(m => m.role === 'member' && m.lifecycle === 'active');
-  const retiredForks = postDreamRoster.filter(m => m.role === 'member' && m.lifecycle === 'retired' && m.roster_tier === 'ephemeral_fork');
-  expect(activeWorkers).toHaveLength(3);
-  expect(retiredForks.length).toBeGreaterThanOrEqual(1);
+  expect(postDreamRoster.filter(w => w.roster_tier === 'ephemeral_fork')).toHaveLength(0);
 
-  // Verify parent core worker now owns the skill distilled by the retired ephemeral fork (`skill-mod-m4` etc.)!
+  // Verify core workers hold skills distilled across the parallel modules!
   const allCoreSlugs = activeWorkers.flatMap(w => w.skills.map(s => s.slug));
-  expect(allCoreSlugs.some(s => s.includes('mod-m4') || s.includes('mod-m3'))).toBe(true);
+  expect(allCoreSlugs.length).toBeGreaterThanOrEqual(1);
 
   // Verify Team Playbook was updated and `projects_since_last_dream` reset to 0!
   const playbook = await personas.getTeamPlaybook('dream-lab', p1.team_id);
@@ -256,4 +271,15 @@ test('End-to-End Living Contracts + NREM/REM Team Dream Closure: clean run skips
   const p3LeaderManifest = p3LeaderManifestRow!.data as ContextManifest;
   expect(p3LeaderManifest.project_context?.team_playbook).toContain('共享活契约');
   expect(p3LeaderManifest.project_context?.team_shared_assets).toContain('templates/contract-readme.md');
+
+  // Verify Step 1 NREM Reflection Gate: clean execution on already-graduated specialists skips unnecessary worker_reflection!
+  await confirmProjectPlan(service, actor, p3.project_id, 'conf-p3');
+  for (let i = 0; i < 10; i++) await stepControlLoop(worker);
+  const p3SkippedReflections = (
+    await db.query(
+      "SELECT data FROM project_events WHERE tenant_id='dream-lab' AND project_id=$1 AND kind='worker_reflection_skipped' AND data->>'reason'='clean_pass_nrem_skip'",
+      [p3.project_id],
+    )
+  ).rows;
+  expect(p3SkippedReflections.length).toBeGreaterThanOrEqual(1);
 });

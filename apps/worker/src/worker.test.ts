@@ -73,12 +73,59 @@ test('reply_user and post_reply_wrapup text deltas are never coalesced into one 
  expect(String(b.pending[0]?.payload.delta)).toBe('你好，我已按你的要求停止推进。');
 });
 test('TA-14 complete tree validates parents and active leaf; unmatched active tool calls rebuild instead of replay',()=>{
- const tree={header:{type:'session',version:3,id:'s'},entries:[{id:'a',parentId:null,type:'message',message:{role:'assistant',content:[{type:'toolCall',id:'call'}]}}],active_leaf_id:'a'};
+ const tree={header:{type:'session',version:3,id:'s'},entries:[{id:'a',parentId:null,type:'message',message:{role:'assistant',stopReason:'toolUse',content:[{type:'toolCall',id:'call'}]}}],active_leaf_id:'a'};
  expect(hasUnpairedToolCalls(tree)).toBe(true);expect(()=>validateTree({...tree,active_leaf_id:'missing'})).toThrow('session_leaf_invalid');
  const paired={...tree,entries:[...tree.entries,{id:'b',parentId:'a',type:'message',message:{role:'toolResult',toolCallId:'call'}}],active_leaf_id:'b'};expect(hasUnpairedToolCalls(paired)).toBe(false);
+ // P0 fix: unexecuted partial toolCall inside an error/aborted assistant turn must NOT poison settlement.
+ const withErroredPartial={
+  header:{type:'session',version:3,id:'s'},
+  entries:[
+   {id:'e1',parentId:null,type:'message',message:{role:'assistant',stopReason:'error',content:[{type:'toolCall',id:'partial-never-ran'}]}},
+   {id:'e2',parentId:'e1',type:'message',message:{role:'assistant',stopReason:'aborted',content:[{type:'toolCall',id:'aborted-never-ran'}]}},
+   {id:'e3',parentId:'e2',type:'message',message:{role:'assistant',stopReason:'toolUse',content:[{type:'toolCall',id:'real-call'}]}},
+   {id:'e4',parentId:'e3',type:'message',message:{role:'toolResult',toolCallId:'real-call'}},
+  ],
+  active_leaf_id:'e4',
+ };
+ expect(hasUnpairedToolCalls(withErroredPartial)).toBe(false);
 });
 test('TA-14 lost settle ACK reuses identical snapshot and returns original persisted settlement',async()=>{
  await f.plan([fixtureWork]);await f.assigned();let dropped=false;
  const flaky={async request<T>(method:'GET'|'POST',path:string,body?:unknown):Promise<T>{const result=await client.request<T>(method,path,body);if(path.endsWith('/settle')&&!dropped){dropped=true;throw new Error('settle ACK lost');}return result;}};
  const result=await new PiWorker(flaky,new FakePiEngine(),'worker').runOnce();expect(result?.phase).toBe('succeeded');expect((await f.db.query("SELECT * FROM mailbox WHERE kind='ExecutionSettled'")).rowCount).toBe(1);
+});
+test('NUL bytes in tool output/events are stripped across EventBuffer and Harness ingestEvents so Postgres jsonb never rejects 22P05',async()=>{
+ const b=new EventBuffer(16);
+ b.push({kind:'assistant.text_delta',payload:{delta:'v1(b) = \u0000 2b'}});
+ b.push({kind:'assistant.text_delta',payload:{delta:' - \u0000 b^2'}});
+ b.push({kind:'tool.output_delta',payload:{tool:'bash',delta:'raw\u0000pdf\u0000text',nested:[{['k\u0000ey']:'val\u0000ue'}]}});
+ expect(String(b.pending[0]?.payload.delta)).toBe('v1(b) =  2b -  b^2');
+ expect(JSON.stringify(b.pending[1]?.payload)).not.toContain('\\u0000');
+
+ await f.plan([{...fixtureWork,actions:[]}]);await f.assigned();
+ const nulEngine:PiEngine={
+  async run(c){
+   c.emit({kind:'tool.output_delta',payload:{tool:'bash',delta:'inverse bid \u0000 formula'}});
+   c.emit({kind:'tool.finished',payload:{tool:'bash',outcome:'ok',summary:'line with \u0000 null byte'}});
+   c.emit({kind:'message_end',payload:{role:'toolResult',content:[{type:'text',text:'pdf\u0000extract'}]}});
+   c.emit({kind:'agent_settled',payload:{aborted:false,stop_reason:'stop'}});
+   return {tree:{header:{type:'session',version:3,id:'nul'},entries:[],active_leaf_id:null},aborted:false,stopReason:'stop',evidence:[]};
+  },
+ };
+ const result=await new PiWorker(client,nulEngine,'worker').runOnce();
+ expect(result?.phase).toBe('succeeded');
+ const rows=(await f.db.query("SELECT kind, payload FROM worker_events WHERE attempt_id=$1 ORDER BY local_seq",[result!.attempt_id])).rows;
+ expect(rows.map(r=>r.kind)).toEqual(['tool.output_delta','tool.finished','message_end','agent_settled']);
+ expect((rows[1]?.payload as {summary:string}).summary).toBe('line with  null byte');
+});
+test('Harness ingestEvents directly sanitizes NUL bytes before Postgres jsonb insert',async()=>{
+ await f.plan([{...fixtureWork,actions:[]}]);await f.assigned();
+ const lease=await f.service.claimExecution(f.actor.tenant,'worker',60000);
+ expect(lease).not.toBeNull();
+ const hw=await f.service.ingestEvents(f.actor.tenant,'worker',lease!.id,lease!.claim_generation,'batch-nul',[
+  {local_seq:1,kind:'tool.finished',payload:{tool:'read',outcome:'ok',summary:'direct\u0000nul\u0000text'}},
+ ]);
+ expect(hw).toBe(1);
+ const stored=(await f.db.query("SELECT payload FROM worker_events WHERE attempt_id=$1 AND local_seq=1",[lease!.manifest.attempt_id])).rows[0];
+ expect((stored?.payload as {summary:string}).summary).toBe('directnultext');
 });

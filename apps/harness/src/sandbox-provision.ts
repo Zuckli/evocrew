@@ -2,11 +2,10 @@ import { createHash } from 'node:crypto';
 import { ZodError } from 'zod';
 import { PlanePmAdapter } from '@harness/adapters';
 import type { Actor } from '@harness/contracts';
-import { appendEvent, id, type Audit, type Database, type DbRow } from '@harness/db';
+import { appendEvent, type Audit, type Database, type DbRow } from '@harness/db';
 import { requireRule } from '@harness/domain';
 import { audit } from './core.js';
 import { awaitCommandSettled } from './leader/command.js';
-import { hireMember } from './members/lifecycle.js';
 import { linkByPlaneProjectId } from './pm-links.js';
 import { materializeConversationAttachmentsToProject, type ConversationAttachmentRecord } from './conversation-attachments.js';
 import type { HarnessService } from './gateway.js';
@@ -39,8 +38,9 @@ async function leaderOfTeam(db: Database, tenant: string, teamId: string): Promi
 
 /**
  * Selects an idle/least-loaded active team for a new project, or initializes a default team with
- * 1 Leader + 3 Blank-Slate Workers when none exists. `teamChoice: 'create'` always forks a brand-new
- * team so a user who asked for a fresh crew never lands on an existing one.
+ * 1 Leader + 0 pre-seeded blank-slate Workers (new blank-slate Workers are hired purely on demand
+ * during dispatch whenever Leader assigns a blank-slate or unmatched workitem). `teamChoice: 'create'`
+ * always creates a brand-new team so a user who asked for a fresh crew never lands on an existing one.
  */
 export async function selectOrInitializeTeamForProject(
   service: HarnessService,
@@ -50,15 +50,13 @@ export async function selectOrInitializeTeamForProject(
 ): Promise<TeamSelection> {
   if (options.teamChoice === 'create') {
     const teamName = options.proposedTeamName?.trim() || FRESH_TEAM_NAME;
-    const created = await service.repo.createTeam(a, teamName);
-    await ensureMinimumWorkers(service.db, a, created.teamId, 3);
+    const created = await service.repo.createTeam(a, teamName, { seedDefaultMember: false });
     return { teamId: created.teamId, teamName, autoCreated: true, leaderMemberId: created.leaderId };
   }
 
   if (preferredTeamId) {
     const found = (await service.db.query("SELECT id, name, leader_id FROM teams WHERE tenant_id=$1 AND id=$2 AND lifecycle='active'", [a.tenant, preferredTeamId])).rows[0];
     requireRule(found, 'team_not_found');
-    await ensureMinimumWorkers(service.db, a, String(found.id), 3);
     return {
       teamId: String(found.id),
       teamName: String(found.name),
@@ -82,7 +80,6 @@ export async function selectOrInitializeTeamForProject(
 
   if (candidates) {
     const tid = String(candidates.id);
-    await ensureMinimumWorkers(service.db, a, tid, 3);
     return {
       teamId: tid,
       teamName: String(candidates.name),
@@ -91,23 +88,8 @@ export async function selectOrInitializeTeamForProject(
     };
   }
 
-  const created = await service.repo.createTeam(a, DEFAULT_TEAM_NAME);
-  await ensureMinimumWorkers(service.db, a, created.teamId, 3);
+  const created = await service.repo.createTeam(a, DEFAULT_TEAM_NAME, { seedDefaultMember: false });
   return { teamId: created.teamId, teamName: DEFAULT_TEAM_NAME, autoCreated: true, leaderMemberId: created.leaderId };
-}
-
-/** Keeps every project teamable: at least `minWorkers` active blank-slate workers are hired idempotently. */
-export async function ensureMinimumWorkers(db: Database, a: Audit, teamId: string, minWorkers: number): Promise<void> {
-  const existing = Number(
-    (await db.query("SELECT count(*)::int AS n FROM members WHERE tenant_id=$1 AND team_id=$2 AND role='member' AND lifecycle='active'", [a.tenant, teamId])).rows[0]?.n ?? 0,
-  );
-  for (let idx = existing + 1; idx <= minWorkers; idx++) {
-    await hireMember(db, a, {
-      teamId,
-      requestId: `seed-blank-worker:${teamId}:${idx}`,
-      displayName: `Worker ${idx}`,
-    });
-  }
 }
 
 export async function loadTeamSharedAssetsForVfs(db: Database, tenant: string, teamId: string): Promise<{ name: string; bytes: Uint8Array }[]> {

@@ -10,9 +10,9 @@ const fence: Fence = { authorityEpoch: 'cluster1', leaderEpoch: 5, attemptEpoch:
 const validity = { lease: true, binding: true, plan: true, dependencies: true, policy: true };
 const recovery: JobRecoveryInput = { state: 'running', lease: 'valid', operationsResolved: true, leaderContinue: true, authorized: true, checkpoint: null, explicitFromScratch: false, oldLeaseDispositionKnown: true, targetLeaseValid: true };
 describe('identity and ownership', () => {
-  test('TA-02 sequential reuse, parallel and cross-team fork, zero experience allowed', () => {
+  test('TA-02 same-team concurrent reuse, cross-team fork, zero experience allowed', () => {
     expect(assignmentMode(member,'t',false,false)).toBe('reuse');
-    expect(assignmentMode(member,'t',true,false)).toBe('fork');
+    expect(assignmentMode(member,'t',true,false)).toBe('reuse');
     expect(assignmentMode(member,'other',false,false)).toBe('fork');
     expect(forkMember({ ...member, memoryHead: null },null,{ id:'child',teamId:'t',snapshotId:'s' },[]).snapshot.entries).toEqual([]);
   });
@@ -36,8 +36,12 @@ describe('identity and ownership', () => {
     expect(assignmentMode(leader,'t',true,false)).toBe('reuse');
     expect(() => forkMember(leader,null,{id:'x',teamId:'t',snapshotId:'s'},[])).toThrow('leader_cannot_fork');
   });
-  test.each(['reserved','active','quiescing'] as const)('RV-01 %s occupies member across projects', state => {
-    expect(() => reserveBinding({...binding,id:'b2',projectId:'p2'},[{...binding,state}])).toThrow('member_occupied');
+  test.each(['reserved','active','quiescing'] as const)('RV-01 %s allows concurrent business workitems on same specialist but serializes personal evolution workitems', state => {
+    const concurrentBusiness = reserveBinding({...binding,id:'b2',projectId:'p2',workitemId:'w2'},[{...binding,state}]);
+    expect(concurrentBusiness.state).toBe('reserved');
+    const evoA = {...binding,id:'e1',workitemId:'__reflect__:w1:a1',state};
+    const evoB = {...binding,id:'e2',workitemId:'__merge__:g1',state:'reserved' as const};
+    expect(() => reserveBinding(evoB,[evoA])).toThrow('member_occupied');
   });
   test('RV-01 same work revision has one owner, even Leader; released member may be reused', () => {
     expect(() => reserveBinding({...binding,id:'other',memberId:'other',role:'leader'},[binding])).toThrow('workitem_occupied');
@@ -48,11 +52,13 @@ describe('identity and ownership', () => {
     expect(() => releaseBinding(binding,{pmEndConfirmed:true,noContinuation:true,effectsTerminated:false,transferredAndIsolated:false,cancelledUnusedReservation:false})).toThrow('binding_release_unsafe');
     expect(releaseBinding(binding,{pmEndConfirmed:true,noContinuation:true,effectsTerminated:true,transferredAndIsolated:false,cancelledUnusedReservation:false}).state).toBe('released');
   });
-  test('RV-01 reopened original task waits for busy original member; no fork', () => {
+  test('RV-01 reopened original task reuses original member; concurrent evolution waits', () => {
     expect(assignmentMode(member,'t',true,true)).toBe('queue');
-    expect(() => recoverBinding({...binding,state:'released'},[{...binding,id:'new',workitemId:'other'}],true)).toThrow('member_occupied');
-    const reopened = recoverBinding({...binding,state:'released'},[],true);
+    expect(assignmentMode(member,'t',true,false)).toBe('reuse');
+    expect(assignmentMode(member,'other-team',false,false)).toBe('fork');
+    const reopened = recoverBinding({...binding,state:'released'},[{...binding,id:'new',workitemId:'other'}],true);
     expect(reopened.id).toBe('b'); expect(reopened.generation).toBe(2); expect(reopened.memberId).toBe('m');
+    expect(() => recoverBinding({...binding,workitemId:'__reflect__:w:a1',state:'released'},[{...binding,id:'e2',workitemId:'__reflect__:w2:a2'}],true)).toThrow('member_occupied');
   });
   test('TA-03/04 recovery appends attempt and fences predecessor without forking', () => {
     const first = recoverAttempt(binding,null,'a1').next;

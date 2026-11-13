@@ -9,8 +9,8 @@ const project: ProjectProjection={name:'Test',lifecycle:'active',plan_digest:'p1
 beforeAll(async()=>{await db.migrate();team=await repo.createTeam(a,'Team');await repo.observeProject(a,'p',team.teamId,1,project,{backend:'fixture',workspace:'t',type:'project',id:'p'});});
 afterAll(async()=>{await destroyTestDatabase(db);});
 test('TA-17 migration up is idempotent and down/up really executes on isolated schema',async()=>{
-  await db.migrate(); expect((await db.query('SELECT version FROM schema_migrations')).rows).toEqual([{version:1},{version:2},{version:3},{version:4},{version:5},{version:6},{version:7},{version:8},{version:9},{version:10},{version:11},{version:12},{version:13},{version:14},{version:15}]);
-  const other=testDatabase();try {await other.migrate();await other.migrate('down'); expect((await other.query('SELECT to_regclass($1) AS name',[`${other.schema}.commands`])).rows[0]?.name).toBeNull();await other.migrate();expect((await other.query('SELECT version FROM schema_migrations')).rowCount).toBe(15);}finally {await destroyTestDatabase(other);}
+  await db.migrate(); expect((await db.query('SELECT version FROM schema_migrations')).rows).toEqual([{version:1},{version:2},{version:3},{version:4},{version:5},{version:6},{version:7},{version:8},{version:9},{version:10},{version:11},{version:12},{version:13},{version:14},{version:15},{version:16},{version:17},{version:18}]);
+  const other=testDatabase();try {await other.migrate();await other.migrate('down'); expect((await other.query('SELECT to_regclass($1) AS name',[`${other.schema}.commands`])).rows[0]?.name).toBeNull();await other.migrate();expect((await other.query('SELECT version FROM schema_migrations')).rowCount).toBe(18);}finally {await destroyTestDatabase(other);}
 });
 test('TA-02 fixed team leader identity and single Leader enforced by database',async()=>{
   await expect(db.query("INSERT INTO members(tenant_id,id,team_id,role,actor_id,correlation_id) VALUES('t',$1,$2,'leader','u','r')",[id(),team.teamId])).rejects.toMatchObject({code:'23505'});
@@ -25,11 +25,18 @@ test('TA-02/TR-01 memory and fork snapshot immutable, concurrent fork key stable
   await expect(repo.publishMemory(a,team.memberId,null,{predecessor:null,entries:[]})).rejects.toThrow('memory_revision_conflict');
   const s=await db.query('SELECT data FROM branch_snapshots'); expect((s.rows[0]?.data as {entries:unknown[]}).entries).toHaveLength(1);
 });
-test('RV-01 concurrent reservation has one winner, work owner unique and roles cannot be forged',async()=>{
+test('RV-01 concurrent business reservations succeed on same member while evolution reservations serialize, work owner stays unique and roles cannot be forged',async()=>{
   const b={id:id(),memberId:team.memberId,projectId:'p',workitemId:'w',workRevision:1,generation:1,role:'member' as const,state:'reserved' as const};
-  const results=await Promise.allSettled([repo.reserve(a,b),repo.reserve(a,{...b,id:id(),workitemId:'w2'})]);
-  expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);
-  const active=(await db.query('SELECT * FROM bindings')).rows[0]!;
+  // Same member can hold multiple concurrent business workitem bindings
+  const bizResults=await Promise.allSettled([repo.reserve(a,b),repo.reserve(a,{...b,id:id(),workitemId:'w2'})]);
+  expect(bizResults.filter(r=>r.status==='fulfilled')).toHaveLength(2);
+  // Same member can only hold ONE concurrent personal evolution binding (__reflect__ / __fail_reflect__ / __merge__)
+  const evoResults=await Promise.allSettled([
+    repo.reserve(a,{...b,id:id(),workitemId:'__reflect__:w:a1'}),
+    repo.reserve(a,{...b,id:id(),workitemId:'__merge__:g1'}),
+  ]);
+  expect(evoResults.filter(r=>r.status==='fulfilled')).toHaveLength(1);
+  const active=(await db.query("SELECT * FROM bindings WHERE workitem_id='w'")).rows[0]!;
   await expect(repo.reserve(a,{...b,id:id(),memberId:team.leaderId,role:'leader',workitemId:String(active.workitem_id)})).rejects.toMatchObject({code:'23505'});
   await expect(repo.reserve(a,{...b,id:id(),role:'leader',workitemId:'fake'})).rejects.toMatchObject({code:'23514'});
   const [a1,a2]=await Promise.all([repo.recoverAttempt(a,String(active.id)),repo.recoverAttempt(a,String(active.id))]);
@@ -89,7 +96,7 @@ test('WBS-1.2 migration 008 down restores the exact 007 shape and up re-applies 
   await other.migrate('up',8);
   expect(await columnsOf()).toEqual(expect.arrayContaining(['attempts','applied_at','application_error','unknown_state']));
   await other.migrate();
-  expect((await other.query('SELECT version FROM schema_migrations')).rowCount).toBe(15);
+  expect((await other.query('SELECT version FROM schema_migrations')).rowCount).toBe(18);
  } finally { await destroyTestDatabase(other); }
 });
 

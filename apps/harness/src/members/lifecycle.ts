@@ -126,6 +126,7 @@ export async function hireMember(db: Database, a: Audit, input: HireInput): Prom
     await ensureMemberProfileTx(c, a, {
       memberId,
       role: 'member',
+      teamId: input.teamId,
       ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
       ...(input.bio !== undefined ? { bio: input.bio } : {}),
       ...(input.specialtyTags !== undefined ? { specialtyTags: input.specialtyTags } : {}),

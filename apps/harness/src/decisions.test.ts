@@ -49,7 +49,7 @@ test('new target records a proposed decision and provisions only after the user 
  const row=(await f.db.query('SELECT data,team_id FROM project_projections WHERE tenant_id=$1 AND id=$2',[f.actor.tenant,body.project_id])).rows[0]!;
  expect((row.data as {workspace_mode?:string}).workspace_mode).toBe('sandbox_v1');
  expect((await f.db.query('SELECT mode FROM policy_projections WHERE tenant_id=$1 AND scope=$2',[f.actor.tenant,body.project_id])).rows[0]?.mode).toBe('request_approval');
- expect(Number((await f.db.query('SELECT count(*)::int AS n FROM members WHERE tenant_id=$1 AND team_id=$2 AND role=\'member\' AND lifecycle=\'active\'',[f.actor.tenant,String(row.team_id)])).rows[0]?.n)).toBeGreaterThanOrEqual(3);
+ expect(Number((await f.db.query('SELECT count(*)::int AS n FROM members WHERE tenant_id=$1 AND team_id=$2 AND role=\'member\' AND lifecycle=\'active\'',[f.actor.tenant,String(row.team_id)])).rows[0]?.n)).toBe(0);
  expect((await f.db.query('SELECT project_ref FROM conversation_messages WHERE tenant_id=$1 AND id=$2',[f.actor.tenant,String(decision.message_id)])).rows[0]?.project_ref).toBe(body.project_id);
  expect((await f.db.query("SELECT 1 FROM conversation_messages WHERE tenant_id=$1 AND conversation_id=$2 AND role='system' AND metadata->>'kind'='handoff_started'",[f.actor.tenant,c.id])).rowCount).toBe(1);
  expect((await f.db.query("SELECT 1 FROM conversation_events WHERE tenant_id=$1 AND conversation_id=$2 AND kind='handoff.started'",[f.actor.tenant,c.id])).rowCount).toBe(1);

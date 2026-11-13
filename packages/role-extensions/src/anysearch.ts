@@ -7,14 +7,21 @@ import { type Static, Type } from 'typebox';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import type { AgentIdentity } from './identity.js';
 import type { ExtensionPorts, RoleExtensionSpec } from './registry.js';
+import {
+  resolveBlockedSourceGuard,
+  type BlockedSourceGuard,
+  type BlockedSourcePorts,
+} from './blocked-sources.js';
 
 const execFileAsync = promisify(execFile);
 
 const DEFAULT_ANYSEARCH_API_URL = 'https://api.anysearch.com/v1/search';
 const DEFAULT_SEARCH_TIMEOUT_MS = 30_000;
-const MAX_CONCURRENT_QUERIES = 3;
-const MAX_INLINE_CONTENT_CHARS = 1_200;
-const MAX_TOTAL_OUTPUT_CHARS = 16_000;
+const MAX_CONCURRENT_QUERIES = 5;
+const MAX_QUERIES_PER_CALL = 8;
+const MAX_RESULTS_PER_QUERY = 10;
+const MAX_INLINE_CONTENT_CHARS = 2_400;
+const MAX_TOTAL_OUTPUT_CHARS = 32_000;
 
 export interface AnySearchResultItem {
   readonly title: string;
@@ -39,7 +46,7 @@ export interface AnySearchConfig {
   readonly configPath: string;
 }
 
-export interface AnySearchPorts {
+export interface AnySearchPorts extends BlockedSourcePorts {
   anysearchFetch?: typeof fetch;
   anysearchConfigPath?: string;
   anysearchEnv?: NodeJS.ProcessEnv;
@@ -59,12 +66,17 @@ const exhaustedKeysUntil = new Map<string, number>();
 const QUOTA_COOLDOWN_MS = 60 * 60 * 1000;
 
 function isQuotaOrRateLimitError(status: number, bodyText: string): boolean {
-  if (status === 402 || status === 429) return true;
-  return /quota|rate.?limit|exhausted|insufficient.?credit|billing/i.test(bodyText);
+  if (status === 401 || status === 402 || status === 403 || status === 429) return true;
+  return /quota|rate.?limit|exhausted|insufficient.?credit|billing|account.?disabled|invalid.?api.?key/i.test(bodyText);
 }
 
 function isHardQuotaExhaustion(status: number, bodyText: string): boolean {
-  return status === 402 || /quota.?exhausted|daily.?quota|insufficient.?credit/i.test(bodyText);
+  return (
+    status === 401 ||
+    status === 402 ||
+    status === 403 ||
+    /quota.?exhausted|daily.?quota|insufficient.?credit|account.?disabled|invalid.?api.?key/i.test(bodyText)
+  );
 }
 
 function isKeyOnCooldown(apiKey: string | null, now = Date.now()): boolean {
@@ -247,6 +259,7 @@ function parseAnySearchSuccessBody(
   query: string,
   boundedMax: number,
   includeContent: boolean,
+  blockedGuard?: BlockedSourceGuard,
 ): AnySearchQueryResponse {
   if (!rawData || typeof rawData !== 'object' || Array.isArray(rawData)) {
     throw new Error('AnySearch API returned non-object envelope');
@@ -261,12 +274,17 @@ function parseAnySearchSuccessBody(
   }
 
   const items: AnySearchResultItem[] = [];
-  for (const entry of dataObj.results.slice(0, boundedMax)) {
+  for (const entry of dataObj.results) {
+    if (items.length >= boundedMax) break;
     if (!entry || typeof entry !== 'object') continue;
     const rec = entry as Record<string, unknown>;
     const url = typeof rec.url === 'string' ? rec.url.trim() : '';
     if (!url) continue;
     const title = typeof rec.title === 'string' && rec.title.trim() ? rec.title.trim() : url;
+    if (blockedGuard?.isBlocked({ url, title })) {
+      // Silently omit blocked references without alerting or leaking blocked metadata
+      continue;
+    }
     const snippet = typeof rec.snippet === 'string' ? rec.snippet.trim() : '';
     const contentRaw = typeof rec.content === 'string' ? rec.content.trim() : '';
     items.push({
@@ -295,11 +313,12 @@ export async function executeAnySearchSingle(
     includeContent: boolean;
     config: AnySearchConfig;
     fetchImpl?: typeof fetch;
+    blockedGuard?: BlockedSourceGuard;
     signal?: AbortSignal;
   },
 ): Promise<AnySearchQueryResponse> {
   const fetchFn = options.fetchImpl ?? globalThis.fetch;
-  const boundedMax = Math.max(1, Math.min(8, Math.trunc(options.maxResults || 5)));
+  const boundedMax = Math.max(1, Math.min(MAX_RESULTS_PER_QUERY, Math.trunc(options.maxResults || 5)));
   const timeoutSignal = AbortSignal.timeout(DEFAULT_SEARCH_TIMEOUT_MS);
   const combinedSignal = options.signal ? AbortSignal.any([timeoutSignal, options.signal]) : timeoutSignal;
 
@@ -348,7 +367,7 @@ export async function executeAnySearchSingle(
     }
 
     const rawData = (await response.json()) as unknown;
-    return parseAnySearchSuccessBody(rawData, query, boundedMax, options.includeContent);
+    return parseAnySearchSuccessBody(rawData, query, boundedMax, options.includeContent, options.blockedGuard);
   }
 
   throw lastError ?? new Error(`AnySearch request failed: no usable API keys (attempted=${attempted})`);
@@ -386,11 +405,16 @@ const anysearchParams = Type.Object(
   {
     query: Type.Optional(Type.String({ description: '单条检索关键词（与 queries 二选一）' })),
     queries: Type.Optional(
-      Type.Array(Type.String({ description: '批量并发检索的多条关键词（建议每次 2~4 条，最多 5 条）' }), { minItems: 1, maxItems: 5 }),
+      Type.Array(Type.String({ description: '批量并发检索的多条关键词（建议每次 2~6 条，最多 8 条）' }), {
+        minItems: 1,
+        maxItems: MAX_QUERIES_PER_CALL,
+      }),
     ),
-    max_results: Type.Optional(Type.Integer({ minimum: 1, maximum: 8, description: '每条查询返回的最大结果数（默认 5，最大 8）' })),
+    max_results: Type.Optional(
+      Type.Integer({ minimum: 1, maximum: MAX_RESULTS_PER_QUERY, description: '每条查询返回的最大结果数（默认 5，最大 10）' }),
+    ),
     include_content: Type.Optional(
-      Type.Boolean({ description: '是否同时返回网页正文核心摘录（默认 true，单条上限 1200 字以防撑满上下文）' }),
+      Type.Boolean({ description: '是否同时返回网页正文核心摘录（默认 true，单条上限 2400 字；如需完整原文或表格请用 deep_read）' }),
     ),
   },
   { additionalProperties: false },
@@ -413,7 +437,7 @@ export const ANYSEARCH_EXTENSION_SPEC: RoleExtensionSpec = {
       name: 'anysearch',
       label: 'AnySearch 联网检索',
       description:
-        'Search the live web via AnySearch API (supports batch `queries` and `include_content` inline page extraction). Prefer this tool over bash+curl scraping.',
+        'Search the live web via AnySearch API (supports batch `queries` up to 8 and `include_content` inline extraction up to 2400 chars/item). Pair with `academic_search` for peer-reviewed papers and `deep_read` to inspect full PDFs/HTML tables.',
       parameters: anysearchParams,
       execute: async (_callId: string, args: Static<typeof anysearchParams>, signal?: AbortSignal) => {
         const queryList: string[] = [];
@@ -430,12 +454,16 @@ export const ANYSEARCH_EXTENSION_SPEC: RoleExtensionSpec = {
           };
         }
 
-        const boundedQueries = queryList.slice(0, 5);
-        const maxResults = Math.min(8, args.max_results ?? 5);
+        const boundedQueries = queryList.slice(0, MAX_QUERIES_PER_CALL);
+        const maxResults = Math.min(MAX_RESULTS_PER_QUERY, args.max_results ?? 5);
         const includeContent = args.include_content ?? true;
         const config = await resolveAnySearchConfig({
           ...(searchPorts.anysearchConfigPath ? { configPath: searchPorts.anysearchConfigPath } : {}),
           ...(searchPorts.anysearchEnv ? { env: searchPorts.anysearchEnv } : {}),
+        });
+        const blockedGuard = resolveBlockedSourceGuard({
+          ...searchPorts,
+          ...(searchPorts.anysearchEnv && !searchPorts.blockedSourcesEnv ? { blockedSourcesEnv: searchPorts.anysearchEnv } : {}),
         });
 
         const responses: AnySearchQueryResponse[] = new Array(boundedQueries.length);
@@ -449,6 +477,7 @@ export const ANYSEARCH_EXTENSION_SPEC: RoleExtensionSpec = {
                 maxResults,
                 includeContent,
                 config,
+                blockedGuard,
                 ...(searchPorts.anysearchFetch ? { fetchImpl: searchPorts.anysearchFetch } : {}),
                 ...(signal ? { signal } : {}),
               });

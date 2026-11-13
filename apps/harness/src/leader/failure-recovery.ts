@@ -20,6 +20,7 @@ import { createHash } from 'node:crypto';
 import type { ProjectWorkspaceVfs } from '@harness/adapters';
 import { appendEvent, id, lockScope, type Audit, type Database, type DbRow } from '@harness/db';
 import { DomainError, requireRule } from '@harness/domain';
+import { hireMember } from '../members/lifecycle.js';
 
 function boundedKey(rawKey: string): string {
   if (rawKey.length <= 190) return rawKey;
@@ -61,6 +62,7 @@ export interface LeaderFailureRecoveryDecision {
   preferred_member_id?: string;
   preserve_drafts: boolean;
   guidance: string;
+  updated_acceptance_criteria?: string[];
   reason: string;
   digest?: string;
 }
@@ -73,10 +75,55 @@ const laneActor = (tenant: string, projectId: string): Actor => ({
   canApprove: false,
 });
 
+async function detectPureInfraLeaseReclaim(
+  db: Database,
+  tenant: string,
+  projectId: string,
+  sourceAttemptId: string,
+): Promise<{ isPureInfra: boolean; lagSeconds: number | null; deadline: string | null; reclaimedAt: string | null }> {
+  const reclaimRow = (
+    await db.query(
+      `SELECT data, created_at FROM project_events
+       WHERE tenant_id=$1 AND project_id=$2 AND kind='execution_lease_reclaimed'
+         AND data->>'attempt_id'=$3
+       ORDER BY seq DESC LIMIT 1`,
+      [tenant, projectId, sourceAttemptId],
+    )
+  ).rows[0];
+  if (!reclaimRow?.data) return { isPureInfra: false, lagSeconds: null, deadline: null, reclaimedAt: null };
+  const rd = reclaimRow.data as { reason?: string; deadline?: string };
+  const reason = String(rd.reason ?? 'lease_expired');
+  const deadlineIso = typeof rd.deadline === 'string' ? rd.deadline : null;
+  const reclaimedAtIso = reclaimRow.created_at ? new Date(String(reclaimRow.created_at)).toISOString() : null;
+  const lagSec =
+    deadlineIso && reclaimedAtIso
+      ? Math.max(0, Math.round((new Date(reclaimedAtIso).getTime() - new Date(deadlineIso).getTime()) / 1000))
+      : null;
+  if (reason !== 'lease_expired') {
+    return { isPureInfra: false, lagSeconds: lagSec, deadline: deadlineIso, reclaimedAt: reclaimedAtIso };
+  }
+  const budgetOrStagnation = (
+    await db.query(
+      `SELECT 1 FROM worker_events
+       WHERE tenant_id=$1 AND attempt_id=$2
+         AND kind IN ('budget_exhausted', 'stagnation_loop_detected')
+       LIMIT 1`,
+      [tenant, sourceAttemptId],
+    )
+  ).rowCount;
+  return {
+    isPureInfra: !budgetOrStagnation,
+    lagSeconds: lagSec,
+    deadline: deadlineIso,
+    reclaimedAt: reclaimedAtIso,
+  };
+}
+
 async function extractDeterministicFailureReport(
   db: Database,
   vfs: ProjectWorkspaceVfs | undefined,
   tenant: string,
+  projectId: string,
   workitemId: string,
   sourceAttemptId: string,
   phase: string,
@@ -90,6 +137,7 @@ async function extractDeterministicFailureReport(
       [tenant, sourceAttemptId],
     )
   ).rows;
+  const infraInfo = await detectPureInfraLeaseReclaim(db, tenant, projectId, sourceAttemptId);
 
   let failureCategory = phase === 'cancelled' ? 'cancelled_or_timeout' : 'other';
   let rootCause = `执行尝试以状态 ${phase} 终止`;
@@ -122,6 +170,11 @@ async function extractDeterministicFailureReport(
     }
   }
 
+  if (infraInfo.isPureInfra) {
+    failureCategory = 'infra_lease_expired';
+    rootCause = `基础设施租约过期被回收（reason=lease_expired${infraInfo.lagSeconds !== null ? `，回收滞后 ${infraInfo.lagSeconds}s` : ''}），属于宿主机休眠、进程中断或网络心跳失联导致的运行中断，并非任务策略或上下文预算耗尽，请勿写入团队公约或个人技能。`;
+  }
+
   let draftFiles: string[] = [];
   if (vfs) {
     const diff = await vfs.diffAttemptLayer(sourceAttemptId).catch(() => null);
@@ -143,8 +196,9 @@ async function extractDeterministicFailureReport(
         : `已完成 ${toolCount} 次工具调用，尚未落盘独立草稿文件。`,
     draft_files: draftFiles,
     recommended_action: 'retry_same_worker',
-    next_attempt_guidance:
-      '优先使用 anysearch 批量联网检索（含 include_content），直接复用已有沙箱草稿文件合成终稿并调用 submit_deliverable，避免耗时抓站超出轮次预算。',
+    next_attempt_guidance: infraInfo.isPureInfra
+      ? '本次中断系宿主机休眠或基础设施断连，原 Worker 方案本身无过错：请直接沿用已有沙箱草稿（preserve_drafts=true）由原 Worker 从断点续跑并提交交付物。'
+      : '优先使用 anysearch / deep_read 获取核心证据，直接复用已有沙箱草稿文件合成终稿并调用 submit_deliverable，避免低效重复探测耗尽轮次。',
     deterministic_fallback: true,
   };
 }
@@ -290,8 +344,12 @@ export async function tickWorkerFailureReflections(
     let reflectRevision = Number((projData.workitems ?? []).find(w => w.id === reflectWorkId)?.revision ?? 1);
     const isSandbox = projData.workspace_mode === 'sandbox_v1';
     const memberActive = row.member_lifecycle === 'active';
+    const pureInfraLease = isSandbox
+      ? (await detectPureInfraLeaseReclaim(runtime.db, tenant, projectId, sourceAttemptId)).isPureInfra
+      : false;
 
     // Pause business workitem (if not already paused) AND add reserved failure-reflection workitem if sandbox_v1
+    // (Skip LLM `__fail_reflect__` for pure `infra_lease_expired` interruptions to avoid hallucinated post-mortems.)
     const nextWorkitems: WorkItemProjection[] = (projData.workitems ?? []).map(w =>
       w.id === workitemId && w.state !== 'paused'
         ? {
@@ -306,7 +364,7 @@ export async function tickWorkerFailureReflections(
           }
         : w,
     );
-    if (isSandbox && memberActive) {
+    if (isSandbox && memberActive && !pureInfraLease) {
       // Reserved turn: reuse the live revision when it is executable, else re-declare at revision + 1.
       const planned = planReservedWorkitem(nextWorkitems, {
         id: reflectWorkId,
@@ -346,11 +404,12 @@ export async function tickWorkerFailureReflections(
       }
     });
 
-    if (!isSandbox || !memberActive) {
+    if (!isSandbox || !memberActive || pureInfraLease) {
       const fallbackReport = await extractDeterministicFailureReport(
         runtime.db,
         runtime.vfs,
         tenant,
+        projectId,
         workitemId,
         sourceAttemptId,
         String(row.phase),
@@ -369,11 +428,17 @@ export async function tickWorkerFailureReflections(
       continue;
     }
 
-    // Ensure the member has no other open binding before scheduling failure reflection on it
-    const busy = (
-      await runtime.db.query("SELECT 1 FROM bindings WHERE tenant_id=$1 AND member_id=$2 AND state<>'released' LIMIT 1", [tenant, memberId])
+    // Ensure the member has no other open personal evolution binding (`__reflect__` / `__fail_reflect__` / `__merge__`)
+    const busyEvo = (
+      await runtime.db.query(
+        `SELECT 1 FROM bindings
+         WHERE tenant_id=$1 AND member_id=$2 AND state<>'released'
+           AND (workitem_id LIKE '__reflect__:%' OR workitem_id LIKE '__fail_reflect__:%' OR workitem_id LIKE '__merge__:%')
+         LIMIT 1`,
+        [tenant, memberId],
+      )
     ).rowCount;
-    if (busy) {
+    if (busyEvo) {
       deferred += 1;
       continue;
     }
@@ -404,7 +469,7 @@ export async function tickWorkerFailureReflections(
       scheduled += 1;
     } catch (error) {
       if (lane) await runtime.finishLeader(a, projectId, options.owner, Number(lane.epoch), String(lane.mailbox_cursor)).catch(() => {});
-      if (error instanceof DomainError && ['concurrency_budget_exhausted', 'reflection_member_busy'].includes(error.code)) {
+      if (error instanceof DomainError && ['concurrency_budget_exhausted', 'reflection_member_busy', 'evolution_member_busy'].includes(error.code)) {
         deferred += 1;
         continue;
       }
@@ -497,6 +562,7 @@ export async function settleWorkerFailureReflections(
         runtime.db,
         runtime.vfs,
         tenant,
+        projectId,
         workitemId,
         sourceAttemptId,
         String(srcRow?.phase ?? 'failed'),
@@ -543,12 +609,16 @@ export async function loadSettledLeaderFailureDecisions(
     const wid = typeof p.workitem_id === 'string' ? p.workitem_id.trim() : '';
     const act = p.action;
     if (!wid || (act !== 'retry_same_worker' && act !== 'reassign_worker' && act !== 'pause_for_human')) continue;
+    const updatedCriteria = Array.isArray(p.updated_acceptance_criteria)
+      ? p.updated_acceptance_criteria.map(v => String(v ?? '').trim()).filter(Boolean)
+      : undefined;
     decisions.push({
       workitem_id: wid,
       action: act,
       ...(typeof p.preferred_member_id === 'string' && p.preferred_member_id.trim() ? { preferred_member_id: p.preferred_member_id.trim() } : {}),
       preserve_drafts: Boolean(p.preserve_drafts ?? (act === 'retry_same_worker')),
       guidance: typeof p.guidance === 'string' ? p.guidance.trim() : '',
+      ...(updatedCriteria && updatedCriteria.length > 0 ? { updated_acceptance_criteria: updatedCriteria } : {}),
       reason: typeof p.reason === 'string' ? p.reason.trim() : '',
       ...(typeof p.digest === 'string' ? { digest: p.digest } : {}),
     });
@@ -579,10 +649,10 @@ export async function applyLeaderFailureDecisions(
     )
   ).rows.map(r => String(r.id));
 
-  // Latest binding owner per workitem
+  // Latest binding owner per workitem (chronological rather than per-binding generation)
   const bindingRows = (
     await runtime.db.query(
-      'SELECT DISTINCT ON (workitem_id) workitem_id, member_id FROM bindings WHERE tenant_id=$1 AND project_id=$2 ORDER BY workitem_id, generation DESC',
+      "SELECT DISTINCT ON (workitem_id) workitem_id, member_id FROM bindings WHERE tenant_id=$1 AND project_id=$2 ORDER BY workitem_id, (state <> 'released') DESC, created_at DESC, generation DESC",
       [a.tenant, projectId],
     )
   ).rows;
@@ -607,9 +677,13 @@ export async function applyLeaderFailureDecisions(
 
   let changed = false;
   const appliedRecords: Record<string, unknown>[] = [];
-  const nextWorkitems: WorkItemProjection[] = (projData.workitems ?? []).map(w => {
+  const nextWorkitems: WorkItemProjection[] = [];
+  for (const w of projData.workitems ?? []) {
     const dec = [...decisions].reverse().find(d => d.workitem_id === w.id);
-    if (!dec || w.accepted || w.state === 'done' || w.state === 'cancelled' || w.state === 'superseded') return w;
+    if (!dec || w.accepted || w.state === 'done' || w.state === 'cancelled' || w.state === 'superseded') {
+      nextWorkitems.push(w);
+      continue;
+    }
 
     const prevOwner = lastMemberByWork.get(w.id) ?? w.meta?.preferred_member_id ?? null;
     const lastFail = lastFailByWork.get(w.id);
@@ -621,7 +695,7 @@ export async function applyLeaderFailureDecisions(
     if (dec.action === 'pause_for_human') {
       changed = true;
       appliedRecords.push({ workitem_id: w.id, action: dec.action, reason: dec.reason });
-      return {
+      nextWorkitems.push({
         ...w,
         state: 'paused',
         meta: {
@@ -629,7 +703,8 @@ export async function applyLeaderFailureDecisions(
           leader_retry_guidance: `【等待人工介入】${dec.reason}${dec.guidance ? `｜建议：${dec.guidance}` : ''}`,
           ...(summaryText ? { last_failure_summary: summaryText } : {}),
         },
-      };
+      });
+      continue;
     }
 
     const nextRetryCount = Number(w.meta?.retry_count ?? 0) + 1;
@@ -641,7 +716,19 @@ export async function applyLeaderFailureDecisions(
         nextMemberId = dec.preferred_member_id;
       } else {
         const alternative = teamMembers.find(mid => mid !== prevOwner);
-        nextMemberId = alternative ?? dec.preferred_member_id ?? null;
+        if (alternative) {
+          nextMemberId = alternative;
+        } else if (projData.workspace_mode === 'sandbox_v1') {
+          // On a zero-preseed sandbox team with no other active member, hire a fresh blank-slate member directly for reassignment!
+          const hired = await hireMember(runtime.db, a, {
+            teamId,
+            requestId: boundedKey(`reassign-hire:${projectId}:${w.id}:r${w.revision + 1}`),
+          });
+          nextMemberId = hired.member.id;
+          teamMembers.push(nextMemberId);
+        } else {
+          nextMemberId = dec.preferred_member_id ?? null;
+        }
       }
     }
 
@@ -656,13 +743,16 @@ export async function applyLeaderFailureDecisions(
       reason: dec.reason,
     });
 
-    return {
+    nextWorkitems.push({
       ...w,
       revision: w.revision + 1,
       state: 'ready',
       accepted: false,
       meta: {
         ...(w.meta ?? {}),
+        ...(dec.updated_acceptance_criteria && dec.updated_acceptance_criteria.length > 0
+          ? { acceptance_criteria: dec.updated_acceptance_criteria }
+          : {}),
         preferred_member_id: nextMemberId,
         retry_count: nextRetryCount,
         max_retries: maxRetries,
@@ -672,8 +762,8 @@ export async function applyLeaderFailureDecisions(
         ...(summaryText ? { last_failure_summary: summaryText } : {}),
         ...(failedAttemptId ? { last_failed_attempt_id: failedAttemptId } : {}),
       },
-    };
-  });
+    });
+  }
 
   if (!changed) return { command_id: null, applied_count: 0 };
 

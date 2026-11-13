@@ -1,6 +1,18 @@
 export class HarnessHttpError extends Error {
   constructor(readonly status: number, readonly body: Record<string, unknown>) {
-    super(String(body.error ?? 'harness_unavailable'));
+    const base = String(body.error ?? 'harness_unavailable');
+    const issues = Array.isArray(body.issues)
+      ? body.issues
+          .slice(0, 4)
+          .map((item: unknown) => {
+            if (!item || typeof item !== 'object') return String(item);
+            const rec = item as { path?: unknown[]; message?: unknown };
+            const pathStr = Array.isArray(rec.path) && rec.path.length ? rec.path.join('.') : 'body';
+            return `${pathStr}: ${String(rec.message ?? 'invalid')}`;
+          })
+          .join('; ')
+      : '';
+    super(issues ? `${base} (${issues})` : base);
   }
 }
 export interface HarnessRawResult {

@@ -21,7 +21,7 @@ import type { Actor, CommandInput, ProjectProjection, WorkItemMeta } from '@harn
 import { awaitCommandSettled } from '../leader/command.js';
 import { isReservedSystemWorkitem } from '../leader/activation-attempt.js';
 import { planAwaitsConfirmation } from '../plan-gate.js';
-import { Repository } from '../../../../packages/db/src/repository.js';
+import { hireMember } from '../members/lifecycle.js';
 
 export const DEFAULT_MAX_ACTIVE_ATTEMPTS = 2;
 /** Lifetime of an approval request the dispatch asks for on its own, matching the UI default. */
@@ -46,7 +46,7 @@ export interface ReadySetMember {
  /** Workitem IDs on which this member currently holds an unreleased binding, so same-workitem rework is distinguished from busy-elsewhere. */
  busy_workitem_ids?: readonly string[] | undefined;
  is_blank_slate?: boolean | undefined;
- roster_tier?: 'core' | 'ephemeral_fork' | undefined;
+ roster_tier?: 'reserve' | 'core' | 'ephemeral_fork' | undefined;
  specialty_tags?: readonly string[] | undefined;
  skill_slugs?: readonly string[] | undefined;
 }
@@ -69,15 +69,19 @@ export interface ReadySetInput {
  active_attempt_count?: number;
  /** Workitems still holding a binding at the current revision; a settled-but-unreviewed result is not dispatchable either. */
  open_workitem_ids: readonly string[];
+ /** Workitems whose current revision already has a terminal failed/cancelled attempt awaiting failure reflection & Leader recovery. */
+ awaiting_failure_recovery_ids?: readonly string[];
  /** The member that already owns the item's binding: a revision bump must not change the owner. */
  preferred_member_by_workitem?: Readonly<Record<string, string>>;
  /** Newest approval request per workitem for this plan digest, so a skip can point at the ask. */
  approval_requests?: Readonly<Record<string, ApprovalRequestRef>>;
  members: readonly ReadySetMember[];
  policy: ReadySetPolicy;
+ /** When true (`sandbox_v1` with a team), workitems needing a blank-slate member hire a brand-new member on demand whenever no idle blank-slate exists (unlimited, no blank-slate forks). */
+ allow_on_demand_hire?: boolean;
 }
 
-export interface ReadyCandidate { workitem_id: string; title: string; work_revision: number; member_id: string; forked: boolean; order: number }
+export interface ReadyCandidate { workitem_id: string; title: string; work_revision: number; member_id: string; forked: boolean; hire_blank_slate?: boolean; order: number }
 /**
  * A skip is never a bare code: `reason` names the cause, `next_action` names the next step (and who
  * takes it), and `approval_request_id` points at the ask when one already exists.
@@ -141,17 +145,35 @@ export function policySkip(workitemId: string, gate: PolicyGate, request: Approv
  return { workitem_id: workitemId, reason: gate.reason, next_action: next, detail: `${gate.detail}（审批请求 ${request.id} 状态 ${request.state}）`, approval_request_id: request.id };
 }
 
+function extractCjkBigrams(text: string): string[] {
+ const bigrams: string[] = [];
+ const runs = text.match(/[\u4e00-\u9fff]{2,}/g) ?? [];
+ for (const run of runs) {
+  for (let i = 0; i < run.length - 1; i++) {
+   bigrams.push(run.slice(i, i + 2));
+  }
+ }
+ return bigrams;
+}
+
 function scoreSpecialistMatch(member: ReadySetMember, item: ReadySetWorkItem): number {
  if (member.role !== 'member' || member.is_blank_slate !== false) return 0;
- const pool = new Set([
-  ...(member.specialty_tags ?? []).map(s => s.toLowerCase()),
-  ...(member.skill_slugs ?? []).map(s => s.toLowerCase()),
- ]);
+ const rawPool = [
+  ...(member.specialty_tags ?? []).map(s => s.toLowerCase().trim()),
+  ...(member.skill_slugs ?? []).map(s => s.toLowerCase().trim()),
+ ].filter(Boolean);
+ const pool = new Set(rawPool);
  if (pool.size === 0) return 0;
+ const poolCjkBigrams = new Set<string>();
+ for (const tag of pool) {
+  for (const bg of extractCjkBigrams(tag)) poolCjkBigrams.add(bg);
+ }
+
  let score = 0;
+ const titleLower = item.title.toLowerCase();
  const hints = [
   ...(item.meta?.required_skills ?? []),
-  ...item.title.toLowerCase().split(/[\s,.;:/\\|()[\]_-]+/).filter(t => t.length >= 2),
+  ...titleLower.split(/[\s,.;:/\\|()[\]_-]+/).filter(t => t.length >= 2),
  ];
  for (const h of hints) {
   const token = h.toLowerCase().trim();
@@ -160,6 +182,17 @@ function scoreSpecialistMatch(member: ReadySetMember, item: ReadySetWorkItem): n
    if (tag === token) score += 3;
    else if (tag.includes(token) || token.includes(tag)) score += 1;
   }
+ }
+
+ if (poolCjkBigrams.size > 0) {
+  const hintCjkSource = [item.title, ...(item.meta?.required_skills ?? [])].join(' ');
+  const hintBigrams = new Set(extractCjkBigrams(hintCjkSource));
+  let bigramHits = 0;
+  for (const bg of hintBigrams) {
+   if (poolCjkBigrams.has(bg)) bigramHits += 1;
+  }
+  // Cap CJK bigram contribution so verbose titles never drown out exact skill/tag matches
+  score += Math.min(bigramHits, 6);
  }
  return score;
 }
@@ -171,6 +204,7 @@ function scoreSpecialistMatch(member: ReadySetMember, item: ReadySetWorkItem): n
 export function computeReadySet(input: ReadySetInput, limit = DEFAULT_MAX_ACTIVE_ATTEMPTS): ReadySetDecision {
  const accepted = new Set(input.workitems.filter(item => item.accepted).map(item => item.id));
  const active = new Set(input.active_workitem_ids), open = new Set(input.open_workitem_ids);
+ const awaitingRecovery = new Set(input.awaiting_failure_recovery_ids ?? []);
  const blocked: { workitem_id: string; reason: string }[] = [], unblocked: string[] = [], skipped: SkippedWorkItem[] = [];
  const byId = new Map(input.workitems.map(w => [w.id, w]));
  const openDependencies = (item: ReadySetWorkItem): string[] => [...item.dependencies].filter(dep => !accepted.has(dep));
@@ -199,19 +233,32 @@ export function computeReadySet(input: ReadySetInput, limit = DEFAULT_MAX_ACTIVE
   if (item.accepted || !EXECUTABLE.has(item.state)) continue;
   if (active.has(item.id)) { skipped.push({ workitem_id: item.id, reason: 'attempt_active', next_action: 'wait_for_attempt', detail: '已有可写 attempt 在跑，待其结束后再派发', approval_request_id: null }); continue; }
   if (open.has(item.id)) { skipped.push({ workitem_id: item.id, reason: 'binding_open', next_action: 'wait_for_review', detail: '仍持有当前版本的 binding（可能待评审），不重复派发', approval_request_id: null }); continue; }
+  if (awaitingRecovery.has(item.id)) { skipped.push({ workitem_id: item.id, reason: 'awaiting_failure_recovery', next_action: 'wait_for_failure_recovery', detail: '当前版本存在待复盘/待 Leader 恢复决策的失败尝试，暂不重复派发', approval_request_id: null }); continue; }
   if (openDependencies(item).length) continue;
-  if (!members.length) { skipped.push({ workitem_id: item.id, reason: 'no_member', next_action: 'add_team_member', detail: '团队中没有可用成员，需先加入成员', approval_request_id: null }); continue; }
+  if (!members.length && !input.allow_on_demand_hire) { skipped.push({ workitem_id: item.id, reason: 'no_member', next_action: 'add_team_member', detail: '团队中没有可用成员，需先加入成员', approval_request_id: null }); continue; }
   const gate = policyGate(input.policy, item.id);
   if (gate) { skipped.push(policySkip(item.id, gate, input.approval_requests?.[item.id] ?? null)); continue; }
   if (ready.length >= Math.max(0, limit)) { skipped.push({ workitem_id: item.id, reason: 'capacity_exhausted', next_action: 'wait_for_capacity', detail: '本 tick 的并发预算已用完，下一个 tick 继续', approval_request_id: null }); continue; }
 
-  // 1. Existing binding owner keeps its workitem across revisions UNLESS Leader explicitly reassigned a released binding (`preferred_member_id !== boundOwner.id`)
+  // 1. Existing binding owner keeps its workitem across revisions UNLESS:
+  //    - Leader explicitly reassigned a released binding (`preferred_member_id !== boundOwner.id`), OR
+  //    - During `review_rework` / same-session reopen, `item.meta.preferred_member_id` explicitly names the active member
+  //      who actually submitted the reworked attempt (prevents snapping back to a previously replaced worker).
   const preferredBindingOwner = input.preferred_member_by_workitem?.[item.id];
   const isSameSessionReopen =
    item.meta?.reopen_mode === 'review_rework' ||
    item.meta?.reopen_mode === 'leader_directive' ||
    item.meta?.reopen_mode === 'broadcast_self_check';
   const hasUnreleasedBindingOnItem = members.some(m => m.busy_workitem_ids?.includes(item.id));
+  const sameSessionExplicitOwner =
+   isSameSessionReopen && item.meta?.preferred_member_id
+    ? members.find(m => m.id === item.meta!.preferred_member_id && m.role === 'member')
+    : undefined;
+  if (sameSessionExplicitOwner) {
+   claimedInTick.add(sameSessionExplicitOwner.id);
+   ready.push({ workitem_id: item.id, title: item.title, work_revision: item.revision, member_id: sameSessionExplicitOwner.id, forked: false, order: index });
+   continue;
+  }
   const explicitReassignedTo =
    !isSameSessionReopen &&
    !hasUnreleasedBindingOnItem &&
@@ -219,43 +266,33 @@ export function computeReadySet(input: ReadySetInput, limit = DEFAULT_MAX_ACTIVE
    item.meta.preferred_member_id !== preferredBindingOwner
     ? item.meta.preferred_member_id
     : null;
-  const boundOwner = !explicitReassignedTo && preferredBindingOwner
+  const freshBlankReassignment =
+   !isSameSessionReopen &&
+   !hasUnreleasedBindingOnItem &&
+   item.meta?.assignment_mode === 'blank_slate' &&
+   !item.meta?.preferred_member_id;
+  const boundOwner = !explicitReassignedTo && !freshBlankReassignment && preferredBindingOwner
    ? members.find(member => member.id === preferredBindingOwner)
    : undefined;
   if (boundOwner) {
-   const busyOnOtherWork =
-    claimedInTick.has(boundOwner.id) ||
-    (boundOwner.busy_workitem_ids
-     ? boundOwner.busy_workitem_ids.some(wid => wid !== item.id)
-     : false);
-   if (busyOnOtherWork) {
-    skipped.push({
-     workitem_id: item.id,
-     reason: 'owner_busy',
-     next_action: 'wait_for_owner',
-     detail: '原负责成员正在处理其他工作项，待其空闲后自动在同一连续会话中继续改进',
-     approval_request_id: null,
-    });
-    continue;
-   }
-   const busy = isBusyNow(boundOwner);
    claimedInTick.add(boundOwner.id);
-   ready.push({ workitem_id: item.id, title: item.title, work_revision: item.revision, member_id: boundOwner.id, forked: busy, order: index });
+   ready.push({ workitem_id: item.id, title: item.title, work_revision: item.revision, member_id: boundOwner.id, forked: false, order: index });
    continue;
   }
 
-  // 2. Leader-recommended member (from persona-aware planning)
+  // 2. Leader-recommended member (from persona-aware planning; specialists run concurrently without forking)
   const hintMemberId = item.meta?.preferred_member_id;
   const hinted = hintMemberId ? members.find(m => m.id === hintMemberId && m.role === 'member') : undefined;
   if (hinted && (!isBusyNow(hinted) || hinted.is_blank_slate === false)) {
-   const busy = isBusyNow(hinted);
    claimedInTick.add(hinted.id);
-   ready.push({ workitem_id: item.id, title: item.title, work_revision: item.revision, member_id: hinted.id, forked: busy, order: index });
+   ready.push({ workitem_id: item.id, title: item.title, work_revision: item.revision, member_id: hinted.id, forked: false, order: index });
    continue;
   }
 
-  // 3. Specialist skill/specialty matching (unless Leader explicitly asked for blank_slate; `core` roster preferred over `ephemeral_fork` on ties)
-  const tierRank = (m: ReadySetMember): number => (m.roster_tier === 'ephemeral_fork' ? 1 : 0);
+  // 3. Specialist skill/specialty matching (unless Leader explicitly asked for blank_slate; `core` > `reserve` > `ephemeral_fork` on ties)
+  const tierRank = (m: ReadySetMember): number =>
+   m.roster_tier === 'ephemeral_fork' ? 2 : m.roster_tier === 'reserve' ? 1 : 0;
+  const isPermanentTier = (m: ReadySetMember): boolean => m.roster_tier !== 'ephemeral_fork';
   if (item.meta?.assignment_mode !== 'blank_slate') {
    const scored = members
     .filter(m => m.role === 'member' && m.is_blank_slate === false)
@@ -264,20 +301,67 @@ export function computeReadySet(input: ReadySetInput, limit = DEFAULT_MAX_ACTIVE
     .sort((a, b) => Number(a.busy) - Number(b.busy) || b.score - a.score || tierRank(a.m) - tierRank(b.m) || a.m.id.localeCompare(b.m.id));
    if (scored[0]) {
     claimedInTick.add(scored[0].m.id);
-    ready.push({ workitem_id: item.id, title: item.title, work_revision: item.revision, member_id: scored[0].m.id, forked: scored[0].busy, order: index });
+    ready.push({ workitem_id: item.id, title: item.title, work_revision: item.revision, member_id: scored[0].m.id, forked: false, order: index });
     continue;
    }
   }
 
-  // 4. Fallback: free core blank-slate -> free blank-slate -> free core member -> any free worker (role='member' only) -> forkable member
-  const freeCoreBlank = members.find(m => !isBusyNow(m) && m.role === 'member' && m.is_blank_slate === true && tierRank(m) === 0);
-  const freeBlank = freeCoreBlank ?? members.find(m => !isBusyNow(m) && m.role === 'member' && m.is_blank_slate === true);
-  const freeCoreMember = members.find(member => !isBusyNow(member) && member.role === 'member' && tierRank(member) === 0);
-  const freeMember = freeBlank ?? freeCoreMember ?? members.find(member => !isBusyNow(member) && member.role === 'member');
-  const chosen = freeMember ?? members.find(candidate => candidate.role === 'member' && tierRank(candidate) === 0) ?? members.find(candidate => candidate.role === 'member') ?? members.find(m => !isBusyNow(m)) ?? members[0]!;
-  const busy = isBusyNow(chosen);
+  // 4. Blank-slate / unmatched fallback:
+  //    - If Leader explicitly requested `specialist` without keyword hit: prefer an idle specialist first.
+  //    - In `allow_on_demand_hire` mode (`sandbox_v1`): ALWAYS hire a brand-new blank-slate member on demand
+  //      (zero pre-seeded blank pool, zero reuse of stale blank slates, zero blank-slate forks, no seat cap).
+  const freeSpecialists = members
+    .filter(member => !isBusyNow(member) && member.role === 'member' && member.is_blank_slate === false && isPermanentTier(member))
+    .sort((a, b) => tierRank(a) - tierRank(b) || a.id.localeCompare(b.id));
+
+  if (item.meta?.assignment_mode === 'specialist' && freeSpecialists[0]) {
+   claimedInTick.add(freeSpecialists[0].id);
+   ready.push({ workitem_id: item.id, title: item.title, work_revision: item.revision, member_id: freeSpecialists[0].id, forked: false, order: index });
+   continue;
+  }
+
+  if (input.allow_on_demand_hire) {
+   ready.push({
+    workitem_id: item.id,
+    title: item.title,
+    work_revision: item.revision,
+    member_id: '__hire_blank_slate__',
+    forked: false,
+    hire_blank_slate: true,
+    order: index,
+   });
+   continue;
+  }
+
+  const freeReserveBlank = members.find(m => !isBusyNow(m) && m.role === 'member' && m.is_blank_slate === true && m.roster_tier === 'reserve');
+  const freePermanentBlank = freeReserveBlank ?? members.find(m => !isBusyNow(m) && m.role === 'member' && m.is_blank_slate === true && isPermanentTier(m));
+  const freeBlank = freePermanentBlank ?? members.find(m => !isBusyNow(m) && m.role === 'member' && m.is_blank_slate === true);
+  if (freeBlank) {
+   claimedInTick.add(freeBlank.id);
+   ready.push({ workitem_id: item.id, title: item.title, work_revision: item.revision, member_id: freeBlank.id, forked: false, order: index });
+   continue;
+  }
+
+  const freePermanentMembers = members
+    .filter(member => !isBusyNow(member) && member.role === 'member' && isPermanentTier(member))
+    .sort((a, b) => tierRank(a) - tierRank(b) || a.id.localeCompare(b.id));
+  const freeMember = freePermanentMembers[0] ?? members.find(member => !isBusyNow(member) && member.role === 'member');
+  const forkableBlankPermanent =
+    item.meta?.assignment_mode === 'blank_slate'
+      ? members.find(candidate => candidate.role === 'member' && candidate.is_blank_slate === true && isPermanentTier(candidate))
+      : undefined;
+  const permanentFallback = members
+    .filter(candidate => candidate.role === 'member' && isPermanentTier(candidate))
+    .sort((a, b) => tierRank(a) - tierRank(b) || a.id.localeCompare(b.id))[0];
+  const chosen =
+    freeMember ??
+    forkableBlankPermanent ??
+    permanentFallback ??
+    members.find(candidate => candidate.role === 'member') ??
+    members.find(m => !isBusyNow(m)) ??
+    members[0]!;
   claimedInTick.add(chosen.id);
-  ready.push({ workitem_id: item.id, title: item.title, work_revision: item.revision, member_id: chosen.id, forked: busy, order: index });
+  ready.push({ workitem_id: item.id, title: item.title, work_revision: item.revision, member_id: chosen.id, forked: false, order: index });
  }
  for (const item of input.workitems) {
   if (!IN_FLIGHT.has(item.state) || item.accepted) continue;
@@ -327,13 +411,52 @@ export async function loadDispatchInput(runtime: DispatchRuntime, tenant: string
  for (const row of (await runtime.db.query(`SELECT b.workitem_id FROM attempts a JOIN bindings b ON b.tenant_id=a.tenant_id AND b.id=a.binding_id AND b.generation=a.binding_generation
   WHERE a.tenant_id=$1 AND b.project_id=$2 AND a.writable`, [tenant, projectId])).rows) activeWorkitems.add(String(row.workitem_id));
  const revisions = new Map(workitems.map(item => [item.id, item.revision]));
- const openWorkitems = new Set<string>(), preferred = new Map<string, string>();
- for (const row of (await runtime.db.query('SELECT workitem_id,member_id,work_revision,state FROM bindings WHERE tenant_id=$1 AND project_id=$2 ORDER BY generation ASC, created_at ASC', [tenant, projectId])).rows) {
+ const openWorkitems = new Set<string>(), preferred = new Map<string, string>(), unreleasedPreferred = new Map<string, string>();
+ // Order chronologically (`created_at ASC`) rather than `generation ASC` because `generation` is scoped per `binding_id`,
+ // so an older replaced member's gen=2 binding must never overwrite a newer member's gen=1 binding.
+ for (const row of (await runtime.db.query('SELECT workitem_id,member_id,work_revision,state FROM bindings WHERE tenant_id=$1 AND project_id=$2 ORDER BY created_at ASC, generation ASC, id ASC', [tenant, projectId])).rows) {
   const workitemId = String(row.workitem_id);
   preferred.set(workitemId, String(row.member_id));
-  // A live (unreleased) binding at the current or newer revision means the item is still in-flight or awaiting review.
-  if (String(row.state) !== 'released' && Number(row.work_revision) >= Number(revisions.get(workitemId) ?? 0)) {
-   openWorkitems.add(workitemId);
+  if (String(row.state) !== 'released') {
+   unreleasedPreferred.set(workitemId, String(row.member_id));
+   // A live (unreleased) binding at the current or newer revision means the item is still in-flight or awaiting review.
+   if (Number(row.work_revision) >= Number(revisions.get(workitemId) ?? 0)) {
+    openWorkitems.add(workitemId);
+   }
+  }
+ }
+ // An active/unreleased binding always takes precedence as the current owner over any previously released binding.
+ for (const [workitemId, memberId] of unreleasedPreferred) {
+  preferred.set(workitemId, memberId);
+ }
+
+ // In `sandbox_v1` projects, block re-dispatching a business workitem whose current revision has a terminal
+ // failed/cancelled attempt awaiting `failure-reflection` and Leader recovery (prevents `lease_expired` from
+ // racing into zombie retries concurrently with `__fail_reflect__`).
+ const awaitingFailureRecovery = new Set<string>();
+ if (data.workspace_mode === 'sandbox_v1') {
+  for (const row of (
+   await runtime.db.query(
+    `SELECT DISTINCT b.workitem_id, b.work_revision
+     FROM attempts a
+     JOIN bindings b ON b.tenant_id=a.tenant_id AND b.id=a.binding_id AND b.generation=a.binding_generation
+     WHERE a.tenant_id=$1 AND b.project_id=$2 AND b.role='member'
+       AND NOT a.writable AND a.phase IN ('failed', 'cancelled')
+       AND COALESCE((a.recovery_cursor->>'user_stopped')::boolean, false) = false
+       AND NOT EXISTS (
+         SELECT 1 FROM attempts newer
+         WHERE newer.tenant_id=a.tenant_id AND newer.binding_id=a.binding_id
+           AND newer.binding_generation=a.binding_generation AND newer.epoch > a.epoch
+       )`,
+    [tenant, projectId],
+   )
+  ).rows) {
+   const wid = String(row.workitem_id);
+   if (isReservedSystemWorkitem(wid)) continue;
+   const curRev = revisions.get(wid);
+   if (curRev !== undefined && Number(row.work_revision) >= curRev) {
+    awaitingFailureRecovery.add(wid);
+   }
   }
  }
  const busyMembers = new Set<string>();
@@ -381,7 +504,11 @@ export async function loadDispatchInput(runtime: DispatchRuntime, tenant: string
   busy: busyMembers.has(String(row.id)),
   ...(busyWorkitemsByMember.get(String(row.id)) ? { busy_workitem_ids: busyWorkitemsByMember.get(String(row.id))! } : {}),
   ...(row.is_blank_slate !== null && row.is_blank_slate !== undefined ? { is_blank_slate: Boolean(row.is_blank_slate) } : {}),
-  ...(row.roster_tier === 'core' || row.roster_tier === 'ephemeral_fork' ? { roster_tier: row.roster_tier } : {}),
+  ...(row.roster_tier === 'reserve' || row.roster_tier === 'core' || row.roster_tier === 'ephemeral_fork'
+    ? { roster_tier: row.roster_tier }
+    : row.roster_tier === 'probationary'
+      ? { roster_tier: 'core' as const }
+      : {}),
   ...(Array.isArray(row.specialty_tags) ? { specialty_tags: row.specialty_tags.map(String) } : {}),
   ...(skillsByMember.get(String(row.id)) ? { skill_slugs: skillsByMember.get(String(row.id))! } : {}),
  }));
@@ -396,7 +523,7 @@ export async function loadDispatchInput(runtime: DispatchRuntime, tenant: string
  // The concurrency budget is one number for the deployment: active attempts in this project are
  // already part of the tenant-wide count, so the tick subtracts only the tenant-wide one.
  const activeAttempts = Number((await runtime.db.query('SELECT count(*)::int AS n FROM attempts WHERE tenant_id=$1 AND writable', [tenant])).rows[0]?.n ?? 0);
- return { workitems: workitems.map(item => ({ id: item.id, title: item.title, state: item.state, revision: item.revision, dependencies: [...item.dependencies], accepted: item.accepted, actions: (item.actions ?? []).map(entry => ({ action: entry.action, target: entry.target })), ...(item.meta ? { meta: item.meta } : {}) })), plan_digest: planDigest, active_workitem_ids: [...activeWorkitems], active_attempt_count: activeAttempts, open_workitem_ids: [...openWorkitems], preferred_member_by_workitem: Object.fromEntries(preferred), approval_requests: await loadApprovalRequests(runtime, tenant, projectId, planDigest), members, policy, team_id: teamId };
+ return { workitems: workitems.map(item => ({ id: item.id, title: item.title, state: item.state, revision: item.revision, dependencies: [...item.dependencies], accepted: item.accepted, actions: (item.actions ?? []).map(entry => ({ action: entry.action, target: entry.target })), ...(item.meta ? { meta: item.meta } : {}) })), plan_digest: planDigest, active_workitem_ids: [...activeWorkitems], active_attempt_count: activeAttempts, open_workitem_ids: [...openWorkitems], awaiting_failure_recovery_ids: [...awaitingFailureRecovery], preferred_member_by_workitem: Object.fromEntries(preferred), approval_requests: await loadApprovalRequests(runtime, tenant, projectId, planDigest), members, policy, team_id: teamId };
 }
 
 /** Newest approval request per workitem under the current plan digest, in any state. */
@@ -437,6 +564,20 @@ export async function revalidateCandidate(runtime: DispatchRuntime, tenant: stri
  if (work.accepted || !EXECUTABLE.has(work.state)) return 'work_not_executable';
  const accepted = new Set((data.workitems ?? []).filter(item => item.accepted).map(item => item.id));
  if (work.dependencies.some(dep => !accepted.has(dep))) return 'dependencies_unaccepted';
+ // Multi-replica race guard: refuse duplicate dispatch if a sibling replica already opened a live attempt or current-revision binding.
+ const alreadyOpen = (
+  await runtime.db.query(
+   `SELECT 1 FROM bindings b
+    WHERE b.tenant_id=$1 AND b.project_id=$2 AND b.workitem_id=$3
+      AND (
+        (b.state<>'released' AND b.work_revision>=$4)
+        OR EXISTS (SELECT 1 FROM attempts a WHERE a.tenant_id=b.tenant_id AND a.binding_id=b.id AND a.binding_generation=b.generation AND a.writable)
+      )
+    LIMIT 1`,
+   [tenant, projectId, candidate.workitem_id, candidate.work_revision],
+  )
+ ).rowCount;
+ if (alreadyOpen) return 'attempt_already_active';
  const rows = (await runtime.db.query("SELECT scope,mode,barrier,fresh,version,epoch FROM policy_projections WHERE tenant_id=$1 AND scope IN ($2,'*')", [tenant, projectId])).rows;
  const global = rows.find(row => String(row.scope) === '*'), project = rows.find(row => String(row.scope) === projectId);
  if (global?.barrier || project?.barrier) return 'revocation_barrier';
@@ -458,14 +599,13 @@ export async function revalidateCandidate(runtime: DispatchRuntime, tenant: stri
 }
 
 /**
- * Idempotency key for one assignment attempt. The binding generation is part of it so a workitem
- * retried after its lease was reclaimed (same work revision, new binding generation) is a new
- * command instead of a replay of the dead one, while repeated ticks before the assignment lands
- * keep the same key and stay deduplicated.
+ * Idempotency key for one assignment attempt. Keyed on the count of *released* bindings for this
+ * workitem so concurrent replicas before any binding is released always produce the exact same
+ * idempotency key, while a genuine retry after a binding release still gets a distinct key.
  */
 async function assignmentKey(runtime: DispatchRuntime, tenant: string, projectId: string, candidate: ReadyCandidate): Promise<string> {
- const row = (await runtime.db.query('SELECT COALESCE(max(generation),0)::int AS generation FROM bindings WHERE tenant_id=$1 AND project_id=$2 AND workitem_id=$3', [tenant, projectId, candidate.workitem_id])).rows[0];
- return boundedCommandKey(`dispatch:${projectId}:${candidate.workitem_id}:${candidate.work_revision}:${Number(row?.generation ?? 0) + 1}`);
+ const row = (await runtime.db.query("SELECT count(*)::int AS released_count FROM bindings WHERE tenant_id=$1 AND project_id=$2 AND workitem_id=$3 AND state='released'", [tenant, projectId, candidate.workitem_id])).rows[0];
+ return boundedCommandKey(`dispatch:${projectId}:${candidate.workitem_id}:${candidate.work_revision}:${Number(row?.released_count ?? 0) + 1}`);
 }
 
 /**
@@ -517,11 +657,12 @@ async function requestDispatchApproval(runtime: DispatchRuntime, a: Audit, actor
 export async function dispatchReadySet(runtime: DispatchRuntime, a: Audit, actor: Actor, options: DispatchOptions): Promise<DispatchOutcome> {
  const limit = options.limit ?? maxActiveAttempts();
  let inputs = await loadDispatchInput(runtime, a.tenant, options.project_id);
- // Budget left for this tick: deployment-wide writable attempts, not just this project's.
- const remaining = (): number => Math.max(0, limit - (inputs.active_attempt_count ?? inputs.active_workitem_ids.length));
- let decision = computeReadySet(inputs, remaining());
  // Dependency validity is reconciled before dispatch: stale downstream work stops, recovered work resumes.
  const recorded = await projection(runtime, a.tenant, options.project_id);
+ const allowOnDemandHire = recorded.workspace_mode === 'sandbox_v1' && Boolean(inputs.team_id);
+ // Budget left for this tick: deployment-wide writable attempts, not just this project's.
+ const remaining = (): number => Math.max(0, limit - (inputs.active_attempt_count ?? inputs.active_workitem_ids.length));
+ let decision = computeReadySet({ ...inputs, allow_on_demand_hire: allowOnDemandHire }, remaining());
  // Plan Confirmation Gate: a re-plan the user has not approved is not dispatched. Reserved system turns
  // (`__reflect__`, leader delivery) run through their own ticks and are unaffected.
  if (planAwaitsConfirmation(recorded)) return { dispatched: [], rejected: [], blocked: [], unblocked: [], skipped: decision.skipped, approval_requests: [], capacity: decision.capacity, active: decision.active };
@@ -540,25 +681,27 @@ export async function dispatchReadySet(runtime: DispatchRuntime, a: Audit, actor
    requireRule(status === 'confirmed', 'dispatch_reconcile_failed');
    await runtime.db.transaction(async c => { await appendEvent(c, a, options.project_id, 'workitems_reconciled', { blocked: reported.blocked, unblocked: reported.unblocked, command_id: String(reconciled.id) }); });
    inputs = await loadDispatchInput(runtime, a.tenant, options.project_id);
-   decision = computeReadySet(inputs, remaining());
+   decision = computeReadySet({ ...inputs, allow_on_demand_hire: allowOnDemandHire }, remaining());
   }
  }
- // In sandbox_v1 projects, if parallel ready items exceed free blank-slate workers, fork from the candidate blank-slate worker
- // so each parallel task gets its own `ephemeral_fork` identity with `parent_member_id` lineage for Team Dream consolidation!
- if (recorded.workspace_mode === 'sandbox_v1' && inputs.team_id) {
-  let forkedCount = 0;
-  const repo = new Repository(runtime.db);
+ // In sandbox_v1 projects, materialize any on-demand blank-slate hires (unlimited real team members, zero blank-slate ephemeral forks).
+ if (allowOnDemandHire && inputs.team_id) {
+  let hiredCount = 0;
   for (const candidate of decision.ready) {
    const m = inputs.members.find(entry => entry.id === candidate.member_id);
-   if (candidate.forked && m?.is_blank_slate === true && !(inputs.preferred_member_by_workitem?.[candidate.workitem_id])) {
-    const forkReq = boundedCommandKey(`auto-blank-fork:${options.project_id}:${candidate.workitem_id}:${candidate.work_revision}`);
-    const forkedMember = await repo.fork(a, candidate.member_id, inputs.team_id, forkReq, [options.project_id]);
-    candidate.member_id = forkedMember.id;
+   const needsOnDemandBlankHire =
+    candidate.hire_blank_slate === true ||
+    (candidate.forked && m?.is_blank_slate === true && !(inputs.preferred_member_by_workitem?.[candidate.workitem_id]));
+   if (needsOnDemandBlankHire) {
+    const hireReq = boundedCommandKey(`on-demand-hire:${options.project_id}:${candidate.workitem_id}:${candidate.work_revision}`);
+    const hired = await hireMember(runtime.db, a, { teamId: inputs.team_id, requestId: hireReq });
+    candidate.member_id = hired.member.id;
     candidate.forked = false;
-    forkedCount += 1;
+    candidate.hire_blank_slate = false;
+    hiredCount += 1;
    }
   }
-  if (forkedCount > 0) {
+  if (hiredCount > 0) {
    inputs = await loadDispatchInput(runtime, a.tenant, options.project_id);
   }
  }

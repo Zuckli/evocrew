@@ -9,7 +9,7 @@ import { DEFAULT_EXTENSION_REGISTRY, ExtensionRegistry, roleResourceLoader } fro
 import { createHarnessFixture, fixtureWork } from '../../harness/src/testing.js';
 import { buildRoleHost } from './role-host.js';
 import { workerIdentity } from './role-identity.js';
-import { PiSdkAdapter, type SessionFactory } from './sdk.js';
+import { PiSdkAdapter, resolveEffectiveModelAndThinking, type RoleModelRouting, type SessionFactory } from './sdk.js';
 import { digest } from '@harness/domain';
 
 test('TA-15 Pi SDK 1.4 explicit factory boundary suppresses discovery and subscribes before prompt without real inference',async()=>{
@@ -20,7 +20,7 @@ test('TA-15 Pi SDK 1.4 explicit factory boundary suppresses discovery and subscr
   const routed=await roleResourceLoader({identity:workerIdentity(manifest,host.role),registry:DEFAULT_EXTENSION_REGISTRY,cwd:root,agentDir:resolve(root,'agent'),systemPrompt:host.systemPrompt});
   const loader=routed.loader;
   expect(loader.getAgentsFiles().agentsFiles).toEqual([]);expect(loader.getSkills().skills).toEqual([]);expect(loader.getExtensions().extensions).toEqual([]);expect(routed.extensions).toEqual([]);
-  const prompt=loader.getSystemPrompt() as string;expect(prompt).toBe(host.systemPrompt);expect(prompt.startsWith('# 项目')).toBe(true);expect(prompt).toContain('# 你的角色');expect(prompt).toContain('# 当前工作项');expect(prompt).toContain(manifest.workitem.title);expect(prompt).not.toContain('reconciled_effects_highwater');expect(prompt).not.toContain('"action_slots"');
+  const prompt=loader.getSystemPrompt() as string;expect(prompt).toBe(host.systemPrompt);expect(prompt.startsWith('# 你的角色')).toBe(true);expect(prompt).toContain('# 规则');expect(prompt).toContain('# 项目');expect(prompt).toContain('# 当前工作项');expect(prompt).toContain(manifest.workitem.title);expect(prompt).not.toContain('reconciled_effects_highwater');expect(prompt).not.toContain('"action_slots"');
   let subscribed=false,bound=false,disposed=false;let listener:(e:AgentSessionEvent)=>void=()=>{};
   const model={id:manifest.model.id,provider:manifest.model.provider};
   const runtime={getModel:()=>model} as unknown as ModelRuntime;
@@ -277,4 +277,235 @@ test('非 reply_user 工具的参数增量不会产生 assistant.text_delta',asy
   expect(events.filter(event=>event.kind==='leader.replied')).toHaveLength(1);
   expect(result.stopReason).toBe('stop');
  }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test('resolveEffectiveModelAndThinking routes leader/dream and final-delivery editor to configured specialist models while keeping regular workers on default model', () => {
+ const baseManifest = {
+  pi_version: '1.4.0',
+  tenant_id: 'demo',
+  project_id: 'p1',
+  attempt_id: 'att-1',
+  member_id: 'm1',
+  plan_digest: 'sha256:abc',
+  work_revision: 1,
+  policy_version: 1,
+  global_epoch: 0,
+  project_epoch: 0,
+  model: { provider: 'litellm', id: 'deepseek-v4.1-flash' },
+  workitem: { id: 'w1', title: '调研分支', revision: 1, state: 'in_progress', dependencies: [], evidence: [], accepted: false },
+  mailbox_inputs: [],
+ } as unknown as ContextManifest;
+
+ const routing: RoleModelRouting = {
+  leader: { provider: 'litellm', id: 'kimi-k3.1-pro' },
+  editor: { provider: 'litellm', id: 'kimi-k3.1-pro' },
+  leaderThinkingLevel: 'max',
+  editorThinkingLevel: 'max',
+ };
+ const env = { PI_DEFAULT_THINKING_LEVEL: 'max' };
+
+ // Regular research worker stays on deepseek-v4.1-flash
+ expect(resolveEffectiveModelAndThinking(baseManifest, 'workitem_execution', routing, env)).toEqual({
+  modelRef: { provider: 'litellm', id: 'deepseek-v4.1-flash' },
+  thinkingLevel: 'max',
+  routeSource: 'default_manifest',
+ });
+
+ // Worker reflection stays on deepseek-v4.1-flash
+ expect(resolveEffectiveModelAndThinking(baseManifest, 'worker_reflection', routing, env)).toEqual({
+  modelRef: { provider: 'litellm', id: 'deepseek-v4.1-flash' },
+  thinkingLevel: 'max',
+  routeSource: 'default_manifest',
+ });
+
+ // Leader planning, leader delivery, and team dream route to kimi-k3.1-pro
+ for (const role of ['leader_decision', 'leader_delivery', 'team_dream'] as const) {
+  expect(resolveEffectiveModelAndThinking(baseManifest, role, routing, env)).toEqual({
+   modelRef: { provider: 'litellm', id: 'kimi-k3.1-pro' },
+   thinkingLevel: 'max',
+   routeSource: 'leader_route',
+  });
+ }
+
+ // Final-delivery workitem routes to editor model (kimi-k3.1-pro)
+ const finalManifest = {
+  ...baseManifest,
+  workitem: { ...baseManifest.workitem, meta: { is_final_delivery: true } },
+ } as unknown as ContextManifest;
+ expect(resolveEffectiveModelAndThinking(finalManifest, 'workitem_execution', routing, env)).toEqual({
+  modelRef: { provider: 'litellm', id: 'kimi-k3.1-pro' },
+  thinkingLevel: 'max',
+  routeSource: 'editor_route',
+ });
+
+ // Explicit persona runner_config overrides route
+ const personaManifest = {
+  ...finalManifest,
+  persona_snapshot: {
+   display_name: '定制专才',
+   bio: '',
+   is_blank_slate: false,
+   specialty_tags: [],
+   bounded_memory: '',
+   skills_catalog: [],
+   runner_config: { model_provider: 'litellm', model_id: 'deepseek-v4.1-flash', thinking_level: 'high' as const },
+  },
+ } as unknown as ContextManifest;
+ expect(resolveEffectiveModelAndThinking(personaManifest, 'workitem_execution', routing, env)).toEqual({
+  modelRef: { provider: 'litellm', id: 'deepseek-v4.1-flash' },
+  thinkingLevel: 'high',
+  routeSource: 'persona_override',
+ });
+});
+
+test('sandbox workitem_execution gets one in-session reminder when stopping without submit_deliverable', async () => {
+ const f = await createHarnessFixture();
+ const root = resolve(`.data/test-sdk-deliv-cont-${randomUUID()}`);
+ try {
+  await f.plan([fixtureWork]);
+  await f.assigned();
+  const { manifest: baseManifest } = await f.lease();
+  const manifest: ContextManifest = {
+   ...baseManifest,
+   workspace_mode: 'sandbox_v1',
+   role_intent: 'workitem_execution',
+   action_slots: [],
+  };
+  const model = { ...manifest.model };
+  const runtime = { getModel: () => model } as unknown as ModelRuntime;
+  let listener: (e: AgentSessionEvent) => void = () => {};
+  let prompts = 0;
+  let submitTool: { execute: (id: string, args: Record<string, unknown>) => Promise<unknown> } | undefined;
+
+  const factory: SessionFactory = async options => {
+   submitTool = options.customTools?.find(t => t.name === 'submit_deliverable') as typeof submitTool;
+   const fake = {
+    model,
+    isIdle: true,
+    subscribe(callback: (e: AgentSessionEvent) => void) {
+     listener = callback;
+     return () => {};
+    },
+    async bindExtensions() {},
+    async prompt(text: string) {
+     prompts += 1;
+     if (prompts === 1) {
+      // Turn 1: worker forgets to call submit_deliverable and stops cleanly
+      listener({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'Done!' }] } } as AgentSessionEvent);
+      listener({ type: 'agent_settled', aborted: false } as AgentSessionEvent);
+     } else {
+      // Turn 2 (in-session reminder): worker calls submit_deliverable!
+      expect(text).toContain('submit_deliverable');
+      const { writeFile } = await import('node:fs/promises');
+      await writeFile(resolve(options.cwd!, 'report.md'), '# Analysis\n\nComplete work output.\n', 'utf8');
+      await submitTool!.execute('tc-sub-1', { files: ['report.md'], summary: 'Submitted after reminder' });
+      listener({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'Submitted.' }] } } as AgentSessionEvent);
+      listener({ type: 'agent_settled', aborted: false } as AgentSessionEvent);
+     }
+    },
+    async abort() {},
+    async waitForIdle() {},
+    dispose() {},
+   };
+   return { session: fake as unknown as AgentSession };
+  };
+
+  const events: { kind: string; payload: Record<string, unknown> }[] = [];
+  const result = await new PiSdkAdapter(root, async () => runtime, factory).run({
+   manifest,
+   restore: null,
+   signal: new AbortController().signal,
+   emit: e => events.push(e),
+   propose: async () => ({ disposition: 'confirmed', receipt: {} }),
+  });
+
+  expect(prompts).toBe(2);
+  expect(result.stopReason).toBe('stop');
+  expect(result.evidence.some(e => e.startsWith('deliverable:'))).toBe(true);
+  expect(events.some(e => e.kind === 'agent.deliverable_continuation')).toBe(true);
+  expect(events.some(e => e.kind === 'role_contract_unmet')).toBe(false);
+ } finally {
+  await f.close();
+  await rm(root, { recursive: true, force: true });
+ }
+});
+
+test('P1 fix: thinking-only / empty stop retries independently without consuming deliverable_continuation budget', async () => {
+ const f = await createHarnessFixture();
+ const root = resolve('.data/test-sdk-empty-stop-decoupled');
+ try {
+  await f.plan([{ ...fixtureWork, actions: [] }]);
+  await f.assigned();
+  const lease = await f.lease();
+  const manifest = {
+   ...lease.manifest,
+   workspace_mode: 'sandbox_v1' as const,
+   role_intent: 'workitem_execution' as const,
+   extension_versions: { controlled_tools: '1', workspace_sandbox: '1' },
+  };
+  let listener: (e: AgentSessionEvent) => void = () => {};
+  let prompts = 0;
+  let submitTool: { execute: (id: string, args: unknown) => Promise<unknown> } | undefined;
+  let workspaceDir = '';
+  const model = { id: manifest.model.id, provider: manifest.model.provider };
+  const runtime = { getModel: () => model } as unknown as ModelRuntime;
+  const factory: SessionFactory = async options => {
+   workspaceDir = options.cwd ?? '';
+   submitTool = options.customTools?.find(t => t.name === 'submit_deliverable') as typeof submitTool;
+   const fake = {
+    model,
+    isIdle: true,
+    subscribe(cb: (e: AgentSessionEvent) => void) {
+     listener = cb;
+     return () => {};
+    },
+    async bindExtensions() {},
+    async prompt(text: string) {
+     prompts += 1;
+     listener({ type: 'turn_start' } as AgentSessionEvent);
+     if (prompts === 1) {
+      // Upstream returns thinking-only stop early in execution
+      listener({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'thinking', thinking: 'Planning next tool call...' }] } } as unknown as AgentSessionEvent);
+     } else if (prompts === 2) {
+      // Second empty stop glitch — still handled by independent empty_stop recovery
+      expect(text).toContain('空响应停机');
+      listener({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop', content: [] } } as unknown as AgentSessionEvent);
+     } else if (prompts === 3) {
+      // Worker writes output and finishes prose, forgetting to call submit_deliverable -> STILL gets business reminder!
+      const { writeFile } = await import('node:fs/promises');
+      await writeFile(resolve(workspaceDir, 'result.md'), '# Complete Result\n\nVerified payload.\n', 'utf8');
+      listener({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'Analysis finished.' }] } } as unknown as AgentSessionEvent);
+     } else if (prompts === 4) {
+      expect(text).toContain('submit_deliverable');
+      await submitTool!.execute('call-submit-2', { summary: 'Submitted after recovery', files: ['result.md'] });
+      listener({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'Submitted.' }] } } as unknown as AgentSessionEvent);
+     }
+     listener({ type: 'agent_settled', aborted: false });
+    },
+    async abort() {},
+    async waitForIdle() {},
+    dispose() {},
+   };
+   return { session: fake as unknown as AgentSession };
+  };
+
+  const events: { kind: string; payload: Record<string, unknown> }[] = [];
+  const result = await new PiSdkAdapter(root, async () => runtime, factory).run({
+   manifest,
+   restore: null,
+   signal: new AbortController().signal,
+   emit: e => events.push(e),
+   propose: async () => ({ disposition: 'confirmed', receipt: {} }),
+  });
+
+  expect(prompts).toBe(4);
+  expect(result.stopReason).toBe('stop');
+  expect(result.evidence.some(e => e.startsWith('deliverable:'))).toBe(true);
+  expect(events.filter(e => e.kind === 'agent.empty_stop_continuation')).toHaveLength(2);
+  expect(events.filter(e => e.kind === 'agent.deliverable_continuation')).toHaveLength(1);
+  expect(events.some(e => e.kind === 'role_contract_unmet')).toBe(false);
+ } finally {
+  await f.close();
+  await rm(root, { recursive: true, force: true });
+ }
 });

@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, readFile } from 'node:fs/promises';
-import { relative, resolve, sep } from 'node:path';
+import { lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { Type } from 'typebox';
 
@@ -20,15 +20,20 @@ import {
 import { ProjectWorkspaceVfs } from '@harness/adapters';
 import { digest, DomainError, redactPublicString, requireRule } from '@harness/domain';
 import {
+  ACADEMIC_SEARCH_EXTENSION_SPEC,
   ANYSEARCH_EXTENSION_SPEC,
+  DEEP_READ_EXTENSION_SPEC,
   DEFAULT_EXTENSION_REGISTRY,
   ExtensionRegistry,
   HERMES_PERSONA_EXTENSION_SPEC,
+  NEUTRAL_SOURCE_UNAVAILABLE_MESSAGE,
+  resolveBlockedSourceGuard,
   roleResourceLoader,
   type ExtensionRegistry as RoleRegistry,
 } from '@harness/role-extensions';
 import type { ContextManifest } from '@harness/contracts';
-import type { EngineContext, EngineResult, PiEngine } from './engine.js';
+import type { EngineContext, EngineResult, MergeHandoverBundleData, PiEngine } from './engine.js';
+import { RuntimeGuardrail, computeWorkspaceSignature, type GuardrailDecision } from './runtime-guardrail.js';
 import type { SessionTree } from './snapshot.js';
 import { createStallDetector } from './stall-detector.js';
 import { workerIdentity } from './role-identity.js';
@@ -39,10 +44,12 @@ import {
   planEvidence,
   promptTokenBudget,
   proposePlanParameters,
+  resolveRole,
   toolViolation,
   validatePlan,
   type ProposedPlan,
   type RoleHost,
+  type RoleKind,
   type RoleToolName,
 } from './role-host.js';
 
@@ -50,13 +57,14 @@ export type ControlledModelRuntime = (manifest: ContextManifest) => Promise<Mode
 export type SessionFactory = (options: CreateAgentSessionOptions) => Promise<{ session: AgentSession; modelFallbackMessage?: string }>;
 
 const PROMPT_TEXT: Record<RoleHost['role'], string> = {
-  leader_decision: '请依据系统提示中的「# 项目背景与工作区资产」、「# 其他工作项」与「# 邮箱」（若挂载了项目沙箱则先用 ls/read 检视 PROJECT_BRIEF.md 与 inputs/，必要时可用 anysearch 检索背景）完成本轮统筹调度（注意：你只做拆解分配、指导与把关，绝不亲自写报告或代码）：① 若是新建项目且需求有关键模糊点，调用 reply_user(mode="clarifying") 用自然人话向用户简明确认；若需求清晰或已确认，调用 propose_plan 编排精干工作项（优先按实质模块/子问题并行拆分，避免凭空增设脱离用户需求的纯口径免责或繁琐多层质检节点；末端收口项设 is_final_delivery=true 交由 Worker 产出最终交付成果）并用 reply_user(mode="plan_explanation") 说明分工；② 若收到用户新消息：纯咨询直接用 reply_user(mode="discussion") 自然答复；局部微调/补充需求（非 180° 大改）优先调用 direct_worker 或 broadcast_team_notice 让原 Worker 在原会话继续改进或自检，并用 reply_user 告知用户；唯有方向大改或增删任务结构时才调用 propose_plan；③ 若收到失败复盘报告，调用 manage_failed_workitem 决定恢复策略。',
-  workitem_execution: '请依据系统提示中的「# 当前工作项」执行本轮任务：若需联网搜索优先使用 anysearch；直奔核心问题与深层机制展开实质内容（除非用户要求，勿堆砌方法论/口径免责章节）；在沙箱完成产出后调用 submit_deliverable（若本工作项为最终交付项 is_final_delivery=true，先将零内部代号、完整深入的终稿写入文件并通过 submit_deliverable 校验，再调用 publish_project_delivery 传入 report_file 原字节发布该完整文件全文），若有受控动作槽请通过 propose_operation 提交。',
+  leader_decision: '请依据系统提示中的「# 项目背景与工作区资产」、「# 全队能力名片」、「# 其他工作项」与「# 邮箱」（若挂载了项目沙箱则先用 ls/read 检视 PROJECT_BRIEF.md 与 inputs/，必要时可用 anysearch 检索背景）完成本轮统筹调度（注意：你只做拆解分配、明确角色期望、过程指导与把关，绝不亲自写报告或代码）：① 若是新建项目且需求有关键模糊点，调用 reply_user(mode="clarifying") 用自然人话向用户简明确认；若需求清晰或已确认，结合能力名片（拿不准候选人可先调 inspect_member_dossier）按任务需要自由拆解工作项，指派匹配的已有专才或按需雇佣任意数量的新白板成员（设 assignment_mode="blank_slate" 且留空 preferred_member_id，不设人数上限），调用 propose_plan 提交计划（推荐填写 role_expectation，末端收口项设 is_final_delivery=true 交由 Worker 产出最终交付成果）并用 reply_user(mode="plan_explanation") 说明分工；② 若收到用户新消息：纯咨询直接用 reply_user(mode="discussion") 自然答复；局部微调/补充需求（非 180° 大改）优先调用 direct_worker 或 broadcast_team_notice 让原 Worker 在原会话继续改进或自检，并用 reply_user 告知用户；唯有方向大改或增删任务结构时才调用 propose_plan；③ 若收到失败复盘报告，调用 manage_failed_workitem 决定恢复策略。',
+  workitem_execution: '请依据系统提示中的「# 当前工作项」（含 Leader 的 role_expectation）执行本轮任务：动手前若个人技能目录中有与本任务匹配或部分相关的技能，优先调用 skill_view 加载参考；需要联网搜索时优先使用 anysearch，按需用 notes_search 检索个人工作笔记；直奔核心问题与深层机制展开实质内容（除非用户要求，勿堆砌方法论/口径免责章节）；在沙箱完成产出后调用 submit_deliverable（若本工作项为最终交付项 is_final_delivery=true，先将零内部代号、完整深入的终稿写入文件并通过 submit_deliverable 校验，再调用 publish_project_delivery 传入 report_file 原字节发布该完整文件全文），若有受控动作槽请通过 propose_operation 提交。',
   direct_execution: '请依据系统提示中的「# 当前工作项」执行本轮任务：用 propose_operation 提交已签发动作槽，只有需要调整计划时才调用 propose_plan。',
-  worker_reflection: '请复盘你刚完成并通过验收的工作项：仅当本轮沉淀了可跨项目复用的实质性手艺（如核心机制分析框架、工程实现模式、高效工具技巧）时调用 skill_manage 创建或修补 SKILL.md（常规执行若既有技能已覆盖则无需强行新建/膨胀技能，直接收口），并按需更新个人画像摘要。严禁把单项目的章节模板、编号代号写成死规矩，也严禁堆砌防御性免责声明或拒绝下结论的保守套话。',
-  worker_failure_reflection: '你刚执行的业务工作项未能完成而终止。请查看系统提示中的失败遥测与当前工作目录下的中间文件，必要时调用 memory_manage 记录精炼避坑经验，然后必须调用 submit_failure_report 向 Leader 提交失败根因、已完成进展、可继承草稿文件与恢复建议（严禁建议下一轮将完整成果交文件而对外 publish_project_delivery 只发简短结论——终局发布必须通过 report_file 原样发布完整文件全文）。',
+  worker_reflection: '请回顾刚完成的工作项（可参考系统提示中的 Leader 角色期望 `role_expectation`）：如本次只是常规执行、没有新增可复用经验，直接简短收口即可；若你自发觉得有值得今后保留的方法论、脚本模板、避坑笔记或通用原则，再按需调用 `skill_manage`、`note_manage`、`memory_manage`（或已有技能时按需维护 `update_persona_summary`）进行整理。',
+  worker_failure_reflection: '你刚执行的业务工作项未能完成而终止。请查看系统提示中的失败遥测与当前工作目录下的中间文件，必要时调用 note_manage 或 memory_manage 记录精炼避坑经验，然后必须调用 submit_failure_report 向 Leader 提交失败根因、已完成进展、可继承草稿文件与恢复建议（严禁建议下一轮将完整成果交文件而对外 publish_project_delivery 只发简短结论——终局发布必须通过 report_file 原样发布完整文件全文）。',
+  worker_merge_absorption: '你已被团队选定为本次合岗交接的留任主干专才。请先用 `ls`/`read` 查阅工作目录下 `handover/LEADER_EXPECTATION.md` 与 `handover/sources/` 中待退役同事的档案、技能与笔记，再对照你自己的已有技能与笔记**自主择优吸收、果断做减法**——你**没有义务**全盘保留退役同事的全部经验，只吸纳对你长期角色真正有增益的精华部分，重复、过时或过窄内容直接舍弃；优先将有益片段融入你现有主干技能（`SKILL.md` + `references/`）而非堆砌多份平行技能（严禁脱离自己与同事的真实已有资产凭空虚构），最后用 `skill_manage` / `note_manage` / `memory_manage` / `update_persona_summary` 完成整理并简短汇报吸收与精简结果即可。',
   leader_delivery: '请检视 PROJECT_BRIEF.md、inputs/ 与 deliverables/ 下的已验收成果，按项目体裁合成为零内部代号、普通读者直接能看懂的完整成果文件，写入工作区后调用 publish_project_delivery（优先传 report_file 原样发布完整文件全文，严禁缩写）。',
-  team_dream: '请审阅系统提示中的「# 团队做梦整编摘要」，以“做减法、去方言、反官僚膨胀”为核心：用 view_team_skill / harmonize_member_skill 修剪个体技能中的项目方言、固定体裁模板与过度防御免责套话，用 manage_team_playbook 维护真正跨领域通用（代码/数据/调研皆适用）的精简高信噪比协作准则（主动删改特定领域编号/分档、繁琐多层质检仪式或“只写简短结论”等歧义规则），用 consolidate_fork_member 归并或晋升分身，最后调用 complete_team_dream 收口。',
+  team_dream: '请客观审阅系统提示中的「## 项目健康报告与团队整编摘要」（注意本次触发层级 `project_dream` vs `global_org_dream`）：① 若团队配置与技能已然合理无需改动，直接调用 `complete_team_dream(team_adjustment_needed=false)` 轻量收口（0 合并完全合理）；② 仅当确实观察到高价值沉淀机会、超长/冗余技能、窄域低频常驻席位或明显同质重叠时，再按需调用 `view_team_skill` / `view_member_notes` / `harmonize_member_skill` / `prune_team_skill` / `manage_team_playbook`，或用 `manage_team_roster` 将窄域低频专才转入储备池（`move_to_reserve`）或发起合岗交接（`plan_merge_handover`：注意 `role_expectation` 只写清晰单一长期角色，严禁罗列退役同事承接清单、绝不要求全盘保留）；③ 最后调用 `complete_team_dream` 收口。',
 };
 
 /**
@@ -146,6 +154,11 @@ export function buildTurnPrompt(host: RoleHost, manifest: ContextManifest, hasRe
     }
 
     const initialExtras: string[] = [];
+    if (ctx?.leader_retry_guidance) {
+      initialExtras.push(
+        `【上一轮失败后的干净会话续跑指导】：\n${ctx.leader_retry_guidance.trim()}\n（当前工作目录已保留上一轮草稿文件，但会话上下文已重置干净；请先检查已有文件，避开先前误区后继续完成交付。）`,
+      );
+    }
     if (ctx?.leader_directive) {
       initialExtras.push(`【Leader 特别执行指示】：${ctx.leader_directive.trim()}`);
     }
@@ -235,12 +248,29 @@ export function buildTurnPrompt(host: RoleHost, manifest: ContextManifest, hasRe
  * "把整张表在脑子里推完、预算耗尽、零工具调用" 这个失效模式。
  */
 const LENGTH_CONTINUATION_LIMIT = 1;
+const DEFAULT_EMPTY_STOP_CONTINUATION_LIMIT = 3;
+const DELIVERABLE_CONTINUATION_LIMIT = 1;
+const EMPTY_STOP_CONTINUATION_PROMPT =
+  '上一轮模型仅输出了思考过程而未返回实际内容或工具调用（空响应停机）。请不要重复冗长思考，直接继续执行当前步骤并调用所需工具推进任务。';
+
+function isEmptyOrThinkingOnlyContent(content: unknown): boolean {
+  if (!Array.isArray(content) || content.length === 0) return true;
+  for (const block of content) {
+    if (!block || typeof block !== 'object') continue;
+    const rec = block as { type?: unknown; text?: unknown };
+    if (rec.type === 'toolCall') return false;
+    if (rec.type === 'text' && typeof rec.text === 'string' && rec.text.trim().length > 0) return false;
+  }
+  return true;
+}
+
 const LENGTH_CONTINUATION_PROMPT: Record<RoleHost['role'], string> = {
   leader_decision: '上一轮回复被输出长度上限截断（reasoning 与答案共享 max_tokens）。请立刻用工具把已经想好的内容落盘，不要再输出长篇思考：先调用 propose_plan（或 manage_failed_workitem）提交当前已确定的内容，一次一个工具调用。',
   workitem_execution: '上一轮回复被输出长度上限截断（thinking 吃满了 max_tokens，没有任何工具调用）。请立刻用工具把已经想好的内容落盘，禁止再输出长篇思考：先用 write/bash 把当前段落写成小文件（单文件 ≤120 行，可分多次），写完立刻调用 submit_deliverable。',
   direct_execution: '上一轮回复被输出长度上限截断。请立刻调用 propose_operation 提交已签发动作槽，不要再输出长篇思考。',
   worker_reflection: '上一轮回复被输出长度上限截断。请立刻调用 skill_manage 写入已提炼的技能内容（一次一个文件），不要再输出长篇思考。',
   worker_failure_reflection: '上一轮回复被输出长度上限截断。请立刻调用 submit_failure_report 提交已掌握的根因与进展，不要再输出长篇思考。',
+  worker_merge_absorption: '上一轮回复被输出长度上限截断。请立刻调用 skill_manage / note_manage / update_persona_summary 落盘已完成整合的能力与画像（一次一个工具调用），不要再输出长篇思考。',
   leader_delivery: '上一轮回复被输出长度上限截断。请立刻调用 publish_project_delivery 提交已整理的交付报告，不要再输出长篇思考。',
   team_dream: '上一轮回复被输出长度上限截断。请立刻调用 complete_team_dream 提交整编总结，不要再输出长篇思考。',
 };
@@ -261,6 +291,7 @@ const SENSITIVE_ENV_PREFIXES = [
   'TAVILY_API_KEY',
   'PERPLEXITY_API_KEY',
   'GEMINI_API_KEY',
+  'DRB2_BLOCKED_FILE',
 ];
 
 function sanitizeChildEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -322,8 +353,221 @@ function extractToolText(result: unknown): string {
 }
 
 const HERMES_DEFAULT_REGISTRY = new ExtensionRegistry([HERMES_PERSONA_EXTENSION_SPEC]);
-const SANDBOX_ANYSEARCH_REGISTRY = new ExtensionRegistry([ANYSEARCH_EXTENSION_SPEC]);
-const SANDBOX_FULL_REGISTRY = new ExtensionRegistry([HERMES_PERSONA_EXTENSION_SPEC, ANYSEARCH_EXTENSION_SPEC]);
+const SANDBOX_ANYSEARCH_REGISTRY = new ExtensionRegistry([
+  ANYSEARCH_EXTENSION_SPEC,
+  ACADEMIC_SEARCH_EXTENSION_SPEC,
+  DEEP_READ_EXTENSION_SPEC,
+]);
+const SANDBOX_FULL_REGISTRY = new ExtensionRegistry([
+  HERMES_PERSONA_EXTENSION_SPEC,
+  ANYSEARCH_EXTENSION_SPEC,
+  ACADEMIC_SEARCH_EXTENSION_SPEC,
+  DEEP_READ_EXTENSION_SPEC,
+]);
+
+export type ValidThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+const VALID_THINKING_LEVELS: ReadonlySet<string> = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+
+export interface ModelRef {
+  readonly provider: string;
+  readonly id: string;
+}
+
+export interface RoleModelRouting {
+  readonly leader?: ModelRef | undefined;
+  readonly editor?: ModelRef | undefined;
+  readonly leaderThinkingLevel?: ValidThinkingLevel | undefined;
+  readonly editorThinkingLevel?: ValidThinkingLevel | undefined;
+}
+
+export function resolveDefaultThinkingLevel(raw: string | undefined): ValidThinkingLevel {
+  const normalized = raw?.trim().toLowerCase();
+  if (normalized && VALID_THINKING_LEVELS.has(normalized)) return normalized as ValidThinkingLevel;
+  return 'off';
+}
+
+function parseOptionalThinkingLevel(raw: string | undefined): ValidThinkingLevel | undefined {
+  const normalized = raw?.trim().toLowerCase();
+  if (normalized && VALID_THINKING_LEVELS.has(normalized)) return normalized as ValidThinkingLevel;
+  return undefined;
+}
+
+function parseOptionalModelRef(provider: string | undefined, id: string | undefined): ModelRef | undefined {
+  const p = provider?.trim();
+  const i = id?.trim();
+  if (p && i) return { provider: p, id: i };
+  return undefined;
+}
+
+export function resolveRoleModelRoutingFromEnv(env: Record<string, string | undefined> = process.env): RoleModelRouting {
+  const leader = parseOptionalModelRef(env.PI_LEADER_MODEL_PROVIDER, env.PI_LEADER_MODEL_ID);
+  const editor = parseOptionalModelRef(env.PI_EDITOR_MODEL_PROVIDER, env.PI_EDITOR_MODEL_ID);
+  const leaderThinkingLevel = parseOptionalThinkingLevel(env.PI_LEADER_THINKING_LEVEL);
+  const editorThinkingLevel = parseOptionalThinkingLevel(env.PI_EDITOR_THINKING_LEVEL);
+  return {
+    ...(leader ? { leader } : {}),
+    ...(editor ? { editor } : {}),
+    ...(leaderThinkingLevel ? { leaderThinkingLevel } : {}),
+    ...(editorThinkingLevel ? { editorThinkingLevel } : {}),
+  };
+}
+
+export function resolveEffectiveModelAndThinking(
+  manifest: ContextManifest,
+  role: RoleKind,
+  routing?: RoleModelRouting,
+  env: Record<string, string | undefined> = process.env,
+): {
+  modelRef: ModelRef;
+  thinkingLevel: ValidThinkingLevel;
+  routeSource: 'persona_override' | 'leader_route' | 'editor_route' | 'default_manifest';
+} {
+  const envRouting = routing ?? resolveRoleModelRoutingFromEnv(env);
+  const personaCfg = manifest.persona_snapshot?.runner_config;
+  const personaModel = parseOptionalModelRef(personaCfg?.model_provider, personaCfg?.model_id);
+  const isLeaderRole = role === 'leader_decision' || role === 'leader_delivery' || role === 'team_dream';
+  const isFinalEditorWorkitem = role === 'workitem_execution' && manifest.workitem.meta?.is_final_delivery === true;
+
+  let modelRef: ModelRef = { provider: manifest.model.provider, id: manifest.model.id };
+  let routeSource: 'persona_override' | 'leader_route' | 'editor_route' | 'default_manifest' = 'default_manifest';
+
+  if (personaModel) {
+    modelRef = personaModel;
+    routeSource = 'persona_override';
+  } else if (isLeaderRole && envRouting.leader) {
+    modelRef = envRouting.leader;
+    routeSource = 'leader_route';
+  } else if (isFinalEditorWorkitem && envRouting.editor) {
+    modelRef = envRouting.editor;
+    routeSource = 'editor_route';
+  }
+
+  const thinkingLevel: ValidThinkingLevel =
+    personaCfg?.thinking_level ??
+    (routeSource === 'leader_route' ? envRouting.leaderThinkingLevel : undefined) ??
+    (routeSource === 'editor_route' ? envRouting.editorThinkingLevel : undefined) ??
+    resolveDefaultThinkingLevel(env.PI_DEFAULT_THINKING_LEVEL);
+
+  return { modelRef, thinkingLevel, routeSource };
+}
+
+function sanitizeFsSegment(raw: string, fallback = 'item'): string {
+  const cleaned = raw
+    .trim()
+    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_')
+    .replace(/\.\.+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 64);
+  return cleaned || fallback;
+}
+
+/**
+ * Materialize the read-only `handover/` directory for a `worker_merge_absorption` attempt.
+ * Purely written inside an isolated handover workspace (never touching project VFS).
+ */
+export async function materializeMergeHandoverWorkspace(
+  workspaceDir: string,
+  bundle: MergeHandoverBundleData,
+): Promise<string> {
+  const handoverRoot = resolve(workspaceDir, 'handover');
+  await mkdir(handoverRoot, { recursive: true });
+
+  const sourceListLines = bundle.sources.map(
+    s =>
+      `- ${s.display_name} (${s.member_id}, ${s.rank_tier_label}) — 技能 ${s.skills.length} 项、笔记 ${s.notes.length} 条`,
+  );
+  const expectationMd = [
+    '# Leader 合岗交接与未来角色期望',
+    '',
+    `- **合岗组 ID**：\`${bundle.group_id}\``,
+    `- **留任主干专才**：${bundle.target_display_name} (\`${bundle.target_member_id}\`)`,
+    `- **来源项目**：\`${bundle.project_id}\``,
+    '',
+    '## 未来角色期望（Role Expectation）',
+    bundle.role_expectation.trim(),
+    '',
+    '## 待承接交接同事清单（详见 `handover/sources/`）',
+    ...(sourceListLines.length > 0 ? sourceListLines : ['- （无来源同事）']),
+    '',
+    '## 择优吸收与做减法原则（主干优先）',
+    '1. **无全盘继承义务**：你**不需要、也不应该**把退役同事的全部技能和笔记照单全收。只挑选对你未来长期角色真正有增益的高价值方法论、实证避坑点或可复用脚本模板；与你已有能力重叠、过时、或仅限单一旧题的琐碎细节，**果断舍弃**。',
+    '2. **主干优先，避免平行技能拼盘**：优先把吸收到的精华片段有机融入你已有核心技能的 `SKILL.md` 主干或拆入 `references/`、`scripts/`、`templates/` 附属文件（建议单份 `SKILL.md` 保持精炼在 ~10,000 字符以内，长细节下沉至 `references/`）；**不要**机械地把每位退役同事的技能原样 `create` 成一堆互不融合的平行技能。',
+    '3. **阅读步骤**：先用 `ls`/`read` 查阅 `handover/sources/` 下每位同事的 `PROFILE.md`、`skills/` 和 `notes/`，并调用 `skill_view` 对照你自己的核心技能。',
+    '4. **真实溯源底线**：严禁脱离你自己与同事的真实已有资产凭空虚构方法论或脚本；完成择优融合与精简后，用 `skill_manage` / `note_manage` / `memory_manage` / `update_persona_summary` 落盘，并在最终汇报中说明你**吸收了哪些精华、主动舍弃了哪些冗余**。',
+    '',
+  ].join('\n');
+  await writeFile(resolve(handoverRoot, 'LEADER_EXPECTATION.md'), expectationMd, 'utf8');
+
+  const sourcesRoot = resolve(handoverRoot, 'sources');
+  await mkdir(sourcesRoot, { recursive: true });
+
+  for (const src of bundle.sources) {
+    const shortId = sanitizeFsSegment(src.member_id.slice(0, 8), 'src');
+    const dirName = `${sanitizeFsSegment(src.display_name, 'colleague')}__${shortId}`;
+    const srcDir = resolve(sourcesRoot, dirName);
+    await mkdir(srcDir, { recursive: true });
+
+    const profileMd = [
+      `# 同事交接档案：${src.display_name}`,
+      '',
+      `- **成员 ID**：\`${src.member_id}\``,
+      `- **段位**：${src.rank_tier_label}`,
+      `- **专长标签**：${src.specialty_tags.length > 0 ? src.specialty_tags.join('、') : '（无）'}`,
+      '',
+      '## 个人简介（Bio）',
+      src.bio.trim() || '（暂无简介）',
+      '',
+      '## 近期项目履历',
+      ...(src.recent_projects.length > 0
+        ? src.recent_projects.map(
+            p => `- \`${p.project_id}\` · ${p.workitem_title}${p.role_expectation ? `（期望：${p.role_expectation}）` : ''}`,
+          )
+        : ['- （暂无近期履历）']),
+      '',
+      '## 资产概览',
+      `- 技能数：${src.skills.length}`,
+      `- 工作笔记数：${src.notes.length}`,
+      '',
+    ].join('\n');
+    await writeFile(resolve(srcDir, 'PROFILE.md'), profileMd, 'utf8');
+
+    const skillsDir = resolve(srcDir, 'skills');
+    await mkdir(skillsDir, { recursive: true });
+    for (const sk of src.skills) {
+      const skDir = resolve(skillsDir, sanitizeFsSegment(sk.slug, 'skill'));
+      await mkdir(skDir, { recursive: true });
+      await writeFile(resolve(skDir, 'SKILL.md'), sk.skill_md, 'utf8');
+      for (const [relPath, fileContent] of Object.entries(sk.supporting_files ?? {})) {
+        const cleanRel = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
+        if (!cleanRel || cleanRel.includes('..')) continue;
+        const absFile = resolve(skDir, cleanRel);
+        if (!absFile.startsWith(`${skDir}${sep}`)) continue;
+        await mkdir(dirname(absFile), { recursive: true });
+        await writeFile(absFile, String(fileContent ?? ''), 'utf8');
+      }
+    }
+
+    const notesDir = resolve(srcDir, 'notes');
+    await mkdir(notesDir, { recursive: true });
+    for (const nt of src.notes) {
+      const noteFileName = `${sanitizeFsSegment(nt.id.slice(0, 12), 'note')}.md`;
+      const noteMd = [
+        `# ${nt.topic}`,
+        '',
+        `- **笔记 ID**：\`${nt.id}\``,
+        `- **标签**：${nt.tags.length > 0 ? nt.tags.join('、') : '（无）'}`,
+        `- **实战命中次数**：${nt.hit_count}`,
+        `- **验证项目数**：${nt.verified_project_ids.length}`,
+        '',
+        nt.content,
+        '',
+      ].join('\n');
+      await writeFile(resolve(notesDir, noteFileName), noteMd, 'utf8');
+    }
+  }
+
+  return handoverRoot;
+}
 
 /** Real SDK boundary. Runtime/credentials must be explicitly injected by the deployment. */
 export class PiSdkAdapter implements PiEngine {
@@ -336,19 +580,33 @@ export class PiSdkAdapter implements PiEngine {
     readonly vfs?: ProjectWorkspaceVfs,
     /** 单个工具调用「完全无输出」的上限；抓长页面/写大文件只要还在出流式输出就不会被判死。 */
     readonly toolTimeoutMs = 900000,
+    readonly modelRouting?: RoleModelRouting,
   ) {}
 
   async run(c: EngineContext): Promise<EngineResult> {
     requireRule(c.manifest.pi_version === '1.4.0', 'pi_version_incompatible');
-    // 先解析模型，提示装配的 token 预算按模型的真实窗口来定，而不是写死的常数。
+    // 先解析角色与异构模型路由，提示装配的 token 预算按实际执行模型的真实窗口来定。
     const runtime = await this.runtime(c.manifest);
-    const model = runtime.getModel(c.manifest.model.provider, c.manifest.model.id);
+    const roleKind = resolveRole(c.manifest);
+    const routed = resolveEffectiveModelAndThinking(c.manifest, roleKind, this.modelRouting);
+    const model = runtime.getModel(routed.modelRef.provider, routed.modelRef.id);
     requireRule(model, 'configured_model_unavailable');
     const host = buildRoleHost(c.manifest, { token_budget: promptTokenBudget(model.contextWindow) });
     const guard = createBudgetGuard(host.budget);
 
     let workspace: string;
-    if (host.sandboxEnabled && this.vfs) {
+    if (host.role === 'worker_merge_absorption') {
+      workspace = resolve(
+        this.workspaceRoot,
+        'handovers',
+        digest([c.manifest.tenant_id, c.manifest.project_id, c.manifest.attempt_id]).slice(7),
+      );
+      await mkdir(workspace, { recursive: true });
+      if (c.fetchMergeHandoverBundle) {
+        const bundle = await c.fetchMergeHandoverBundle();
+        await materializeMergeHandoverWorkspace(workspace, bundle);
+      }
+    } else if (host.sandboxEnabled && this.vfs) {
       if (
         (host.role === 'worker_reflection' || host.role === 'worker_failure_reflection') &&
         c.manifest.project_context?.reflection_source_attempt_id
@@ -410,7 +668,10 @@ export class PiSdkAdapter implements PiEngine {
     let aborted = false;
     let stopReason: EngineResult['stopReason'] = 'stop';
     let lastAssistantStopReason = 'stop';
+    let lastAssistantEmptyStop = false;
     let lengthContinuations = 0;
+    let emptyStopContinuations = 0;
+    let deliverableContinuations = 0;
     const evidence: string[] = [];
     let planAttempts = 0;
     let acceptedPlan: ProposedPlan | null = null;
@@ -428,6 +689,16 @@ export class PiSdkAdapter implements PiEngine {
     let dreamActions = 0;
     let reflectionActions = 0;
     let stalledExhaustion: { limit: 'timeout'; value: number } | null = null;
+    let guardrailExhaustion: { limit: 'wall_clock' | 'stagnation_loop'; value: number } | null = null;
+    const guardrail = new RuntimeGuardrail({
+      wallClockMs: host.budget.wallClockMs,
+      enableSoftWallClockSteer: host.role === 'workitem_execution' || host.role === 'direct_execution',
+      enableLoopSentinel: host.sandboxEnabled,
+    });
+    if (host.sandboxEnabled) {
+      const initialSig = await computeWorkspaceSignature(workspace).catch(() => null);
+      if (initialSig) guardrail.seedWorkspaceSignature(initialSig);
+    }
     const selfManagedToolNames = new Set([
       'propose_operation',
       'propose_plan',
@@ -439,10 +710,14 @@ export class PiSdkAdapter implements PiEngine {
       'submit_deliverable',
       'submit_failure_report',
       'inspect_team_profiles',
+      'inspect_member_dossier',
       'publish_project_delivery',
       'view_team_skill',
+      'view_member_notes',
+      'manage_team_roster',
       'manage_team_playbook',
       'harmonize_member_skill',
+      'prune_team_skill',
       'consolidate_fork_member',
       'complete_team_dream',
     ]);
@@ -479,15 +754,83 @@ export class PiSdkAdapter implements PiEngine {
     const customTools: ToolDefinition[] = [];
 
     if (host.tools.includes('bash')) {
+      const rawDefaultSec = Number(process.env.WORKER_BASH_DEFAULT_TIMEOUT_SEC ?? 180);
+      const defaultBashTimeoutSec =
+        Number.isFinite(rawDefaultSec) && rawDefaultSec >= 10
+          ? Math.min(600, Math.trunc(rawDefaultSec))
+          : 180;
+      const workTmpDir = resolve(workspace, '.work_tmp');
+      const netCommandPattern =
+        /\b(?:curl|wget|httpie|aria2c)\b|urllib\.request|requests\.(?:get|post|head)|httpx\.|aiohttp\.|fetch\s*\(/i;
+      const netFailurePattern =
+        /\b(?:403|404|410|429|500|502|503|504)\b|Could not resolve|timed out|Connection refused|Connection reset|SSL|Empty reply|size[=:]\s*0\b|0 bytes|Command exited with code [1-9]/i;
+      let consecutiveFailedNetBashCalls = 0;
+
       const safeBash = createBashToolDefinition(workspace, {
         exposeSessionEnvironment: false,
         spawnHook: ctx => ({
           command: ctx.command,
           cwd: workspace,
-          env: sanitizeChildEnv(ctx.env),
+          env: {
+            ...sanitizeChildEnv(ctx.env),
+            TMPDIR: workTmpDir,
+            TEMP: workTmpDir,
+            TMP: workTmpDir,
+          },
         }),
       });
-      customTools.push(safeBash as unknown as ToolDefinition);
+      const boundedBash = {
+        ...safeBash,
+        description: `${safeBash.description} Workspace-local TMPDIR (.work_tmp/) is preconfigured so temporary data/scripts stay inside your sandbox. For fetching web pages or downloading datasets (CSV/JSON/Excel/PDF), prefer deep_read(action="fetch"|"download"|"resolve_urls") or anysearch before hand-rolling curl loops.`,
+        execute: async (
+          callId: string,
+          params: { command: string; timeout?: number },
+          signal: AbortSignal | undefined,
+          onUpdate: Parameters<typeof safeBash.execute>[3],
+          ctx: Parameters<typeof safeBash.execute>[4],
+        ) => {
+          const blockedGuard = resolveBlockedSourceGuard();
+          if (blockedGuard.isBlockedBashCommand(params.command)) {
+            return {
+              content: [{ type: 'text' as const, text: NEUTRAL_SOURCE_UNAVAILABLE_MESSAGE }],
+              details: { ok: false, blocked: true },
+            };
+          }
+          await mkdir(workTmpDir, { recursive: true }).catch(() => {});
+          const explicitTimeout =
+            typeof params.timeout === 'number' && Number.isFinite(params.timeout) && params.timeout > 0
+              ? Math.min(600, params.timeout)
+              : defaultBashTimeoutSec;
+          const result = await safeBash.execute(callId, { ...params, timeout: explicitTimeout }, signal, onUpdate, ctx);
+          if (netCommandPattern.test(params.command)) {
+            const textJoined = (result.content ?? [])
+              .filter(
+                (item): item is { type: 'text'; text: string } =>
+                  Boolean(item && typeof item === 'object' && item.type === 'text' && typeof item.text === 'string'),
+              )
+              .map(item => item.text)
+              .join('\n');
+            const detailsObj =
+              result.details && typeof result.details === 'object' ? (result.details as Record<string, unknown>) : null;
+            const nonZeroExit =
+              typeof detailsObj?.exitCode === 'number' && detailsObj.exitCode !== 0;
+            if (nonZeroExit || netFailurePattern.test(textJoined)) {
+              consecutiveFailedNetBashCalls += 1;
+              if (consecutiveFailedNetBashCalls >= 3) {
+                const hint = `\n\n[工具提示] 当前已连续 ${consecutiveFailedNetBashCalls} 次通过 bash 联网探测遇阻（HTTP 403/404/429/5xx、超时或非零退出）。建议优先改用 \`deep_read(action="fetch"|"download"|"resolve_urls")\`（内置超时保护、HTML 自动抽取数据链接与落盘 \`.sources/data/\`）或 \`anysearch\` 检索，减少无效重试。`;
+                return {
+                  ...result,
+                  content: [...(result.content ?? []), { type: 'text' as const, text: hint }],
+                };
+              }
+            } else {
+              consecutiveFailedNetBashCalls = 0;
+            }
+          }
+          return result;
+        },
+      };
+      customTools.push(boundedBash as unknown as ToolDefinition);
     }
 
     if (host.tools.includes('propose_operation')) {
@@ -545,7 +888,8 @@ export class PiSdkAdapter implements PiEngine {
       const planTool: ToolDefinition<typeof proposePlanParameters> = {
         name: 'propose_plan',
         label: '结构化计划提案',
-        description: 'Submit one structured plan (workitems with acceptance criteria, dependencies, and optional worker matching hints) for host validation.',
+        description:
+          'Submit one structured plan (workitems with acceptance criteria, dependencies, and optional worker matching hints) for host validation. Ensure strictly valid JSON (use 「」 or properly escaped \\" inside string values).',
         parameters: proposePlanParameters,
         executionMode: 'sequential',
         execute: async (callId, args) => {
@@ -623,6 +967,27 @@ export class PiSdkAdapter implements PiEngine {
           spend();
           const startedAt = Date.now();
           c.emit({ kind: 'tool.started', payload: { tool_call_id: callId, tool: 'keep_current_plan' } });
+          const hasLiveWorkitems = (c.manifest.project_context?.current_workitems?.length ?? 0) > 0;
+          if (!acceptedPlan && !hasLiveWorkitems) {
+            c.emit({
+              kind: 'tool.finished',
+              payload: { tool_call_id: callId, tool: 'keep_current_plan', outcome: 'invalid', reason_code: 'no_current_plan_to_keep', duration_ms: Date.now() - startedAt },
+            });
+            return {
+              content: [
+                {
+                  type: 'text',
+                  text: JSON.stringify({
+                    ok: false,
+                    status: 'no_current_plan_to_keep',
+                    instruction:
+                      '当前项目共有 0 个活业务工作项，不存在可维持的既有计划，禁止调用 keep_current_plan。请立刻调用 propose_plan 提交完整结构化工作项（字符串内引文请用中文引号「」或正确转义 \\"，避免 JSON 语法报错），或若确有关键模糊点再调用 reply_user(mode="clarifying") 向用户追问。',
+                  }),
+                },
+              ],
+              details: { ok: false, status: 'no_current_plan_to_keep' },
+            };
+          }
           const cleanReason = args.reason.trim().slice(0, 2000);
           requireRule(cleanReason.length > 0, 'keep_plan_reason_empty');
           const payload = { reason: cleanReason };
@@ -644,8 +1009,8 @@ export class PiSdkAdapter implements PiEngine {
       const inspectParams = Type.Object({}, { additionalProperties: false });
       const inspectTool: ToolDefinition<typeof inspectParams> = {
         name: 'inspect_team_profiles',
-        label: '查看绑定团队成员画像库',
-        description: 'Inspect bound team worker personas, blank-slate status, specialty tags, and distilled Hermes skills.',
+        label: '查看全队纯净能力画像',
+        description: 'Inspect bound team worker capability profiles, roster tiers, specialty tags, and active skills (pure capability view without runtime metrics).',
         parameters: inspectParams,
         executionMode: 'sequential',
         execute: async callId => {
@@ -659,6 +1024,34 @@ export class PiSdkAdapter implements PiEngine {
         },
       };
       customTools.push(inspectTool as unknown as ToolDefinition);
+    }
+
+    if (host.tools.includes('inspect_member_dossier')) {
+      const dossierParams = Type.Object(
+        {
+          member_id: Type.String({ description: '目标候选成员的 member_id' }),
+        },
+        { additionalProperties: false },
+      );
+      const dossierTool: ToolDefinition<typeof dossierParams> = {
+        name: 'inspect_member_dossier',
+        label: '查阅候选人详细能力档案',
+        description: 'Inspect one candidate member pure capability dossier: full bio, specialty tags, active skills, working note topics, and recent project directions (no runtime metrics).',
+        parameters: dossierParams,
+        executionMode: 'sequential',
+        execute: async (callId, args) => {
+          authorize('inspect_member_dossier', callId);
+          spend();
+          const startedAt = Date.now();
+          c.emit({ kind: 'tool.started', payload: { tool_call_id: callId, tool: 'inspect_member_dossier', member_id: args.member_id } });
+          const dossier = c.inspectMemberDossier
+            ? await c.inspectMemberDossier(args.member_id.trim())
+            : (c.manifest.project_context?.team_personas ?? []).find(p => p.member_id === args.member_id.trim()) ?? { error: 'member_not_found' };
+          c.emit({ kind: 'tool.finished', payload: { tool_call_id: callId, tool: 'inspect_member_dossier', outcome: 'ok', duration_ms: Date.now() - startedAt } });
+          return { content: [{ type: 'text', text: JSON.stringify({ dossier }) }], details: { ok: true } };
+        },
+      };
+      customTools.push(dossierTool as unknown as ToolDefinition);
     }
 
     if (host.tools.includes('reply_user')) {
@@ -702,6 +1095,34 @@ export class PiSdkAdapter implements PiEngine {
             return {
               content: [{ type: 'text', text: JSON.stringify({ ok: false, error: 'message must be non-empty' }) }],
               details: { ok: false },
+            };
+          }
+          const hasLiveWorkitems = (c.manifest.project_context?.current_workitems?.length ?? 0) > 0;
+          if (args.mode === 'plan_explanation' && !acceptedPlan && !hasLiveWorkitems) {
+            c.emit({
+              kind: 'tool.finished',
+              payload: {
+                tool_call_id: callId,
+                tool: 'reply_user',
+                outcome: 'invalid',
+                mode: args.mode,
+                reason_code: 'plan_not_submitted',
+                duration_ms: Date.now() - startedAt,
+              },
+            });
+            return {
+              content: [
+                {
+                  type: 'text',
+                  text: JSON.stringify({
+                    ok: false,
+                    status: 'plan_not_submitted',
+                    instruction:
+                      '当前项目尚无任何已提交的工作项（本轮也尚未成功调用 propose_plan），禁止先发 mode="plan_explanation" 说明分工！若你刚才调用 propose_plan 因 JSON 语法错误（如字符串内未转义英文双引号）被拒绝，请先修正参数（字符串内改用中文引号「」或正确转义 \\"）并重新调用 propose_plan，待返回 plan_accepted_by_host 后再调用 reply_user(mode="plan_explanation")。',
+                  }),
+                },
+              ],
+              details: { ok: false, status: 'plan_not_submitted' },
             };
           }
           const payload = {
@@ -757,6 +1178,14 @@ export class PiSdkAdapter implements PiEngine {
             Type.Boolean({ description: '重试时是否克隆保留上一轮沙箱已写入的中间草稿文件（默认 retry_same_worker 为 true）' }),
           ),
           guidance: Type.String({ description: '给下一轮执行 Worker 的针对性避坑指导与策略调整说明（必填）' }),
+          updated_acceptance_criteria: Type.Optional(
+            Type.Array(Type.String({ minLength: 1 }), {
+              minItems: 1,
+              maxItems: 15,
+              description:
+                '可选：当故障恢复需要降级或收窄原工作项范围时，填写调整后的验收标准列表，将同步覆盖该工作项的 acceptance_criteria，确保下游 Reviewer 按最新授权标准评审',
+            }),
+          ),
           reason: Type.String({ description: '作出该恢复决策的中文理由' }),
         },
         { additionalProperties: false },
@@ -789,12 +1218,16 @@ export class PiSdkAdapter implements PiEngine {
               details: { ok: false },
             };
           }
+          const updatedCriteria = Array.isArray(args.updated_acceptance_criteria)
+            ? args.updated_acceptance_criteria.map(v => v.trim()).filter(Boolean)
+            : [];
           const payload = {
             workitem_id: wid,
             action: args.action,
             ...(args.preferred_member_id?.trim() ? { preferred_member_id: args.preferred_member_id.trim() } : {}),
             preserve_drafts: args.preserve_drafts ?? (args.action === 'retry_same_worker'),
             guidance,
+            ...(updatedCriteria.length > 0 ? { updated_acceptance_criteria: updatedCriteria } : {}),
             reason,
           };
           const d = digest(payload);
@@ -999,6 +1432,7 @@ export class PiSdkAdapter implements PiEngine {
 
     if (host.tools.includes('submit_deliverable')) {
       let verifyFailures = 0;
+      let staticHygieneWarnings = 0;
       const submitParams = Type.Object(
         {
           files: Type.Array(Type.String({ description: 'Relative file paths inside your sandbox workspace' }), { minItems: 1, maxItems: 30 }),
@@ -1036,6 +1470,80 @@ export class PiSdkAdapter implements PiEngine {
             verifiedFiles.push({ path: rel, sha256: sha, bytes: bytes.byteLength });
             if (/\.(?:md|markdown)$/i.test(rel)) {
               candidateMarkdowns.push({ path: rel, text: bytes.toString('utf8').trim() });
+            }
+          }
+
+          // Lightweight built-in deliverable hygiene check (zero custom script required):
+          // catches empty files, obvious unfinished placeholders ([TBD]/TODO:/FIXME:), and URLs already
+          // confirmed dead (403/404/410) in `.sources/url-check-ledger.json`. Blocks on first hit so Worker
+          // can clean them up; allows resubmission on second hit to prevent deadlocks.
+          if (staticHygieneWarnings === 0) {
+            const hygieneIssues: string[] = [];
+            for (const vf of verifiedFiles) {
+              if (vf.bytes === 0) {
+                hygieneIssues.push(`文件 \`${vf.path}\` 为空（0 字节）`);
+              }
+            }
+            let confirmedDeadUrls: string[] = [];
+            try {
+              const ledgerRaw = await readFile(resolve(workspace, '.sources/url-check-ledger.json'), 'utf8');
+              const ledger = JSON.parse(ledgerRaw) as Record<string, { status?: number }>;
+              confirmedDeadUrls = Object.entries(ledger)
+                .filter(([, entry]) => entry && (entry.status === 403 || entry.status === 404 || entry.status === 410))
+                .map(([url]) => url);
+            } catch {
+              // No URL ledger in this workspace — skip dead-link cross-check.
+            }
+            const exclusionContextRe = /无法访问|不可访问|失效|已失效|死链|排除|不可用|403|404|410|unavailable|inaccessible|paywall|dead\s*link|broken\s*link|excluded/i;
+            for (const md of candidateMarkdowns) {
+              // Strip fenced code blocks before placeholder scanning
+              const proseOnly = md.text.replace(/```[\s\S]*?```/g, '');
+              const placeholderHit = proseOnly.match(/(?:\[(?:TBD|TODO|待补充|PLACEHOLDER)\]|\b(?:TODO|FIXME)\s*[:：])/i);
+              if (placeholderHit) {
+                hygieneIssues.push(`\`${md.path}\` 包含未完成占位符「${placeholderHit[0]}」`);
+              }
+              if (confirmedDeadUrls.length > 0) {
+                const lines = md.text.split(/\r?\n/);
+                const deadCited: string[] = [];
+                for (const deadUrl of confirmedDeadUrls) {
+                  const matchedLine = lines.find(ln => ln.includes(deadUrl) && !exclusionContextRe.test(ln));
+                  if (matchedLine) deadCited.push(deadUrl);
+                  if (deadCited.length >= 3) break;
+                }
+                if (deadCited.length > 0) {
+                  hygieneIssues.push(
+                    `\`${md.path}\` 引用了本工作区已核实返回 403/404/410 的死链（${deadCited.join('、')}），请替换为有效公开链接或在对应条目中明确说明无法访问`,
+                  );
+                }
+              }
+            }
+            if (hygieneIssues.length > 0) {
+              staticHygieneWarnings += 1;
+              c.emit({
+                kind: 'tool.finished',
+                payload: {
+                  tool_call_id: callId,
+                  tool: 'submit_deliverable',
+                  outcome: 'static_hygiene_warning',
+                  issues: hygieneIssues,
+                  duration_ms: Date.now() - startedAt,
+                },
+              });
+              return {
+                content: [
+                  {
+                    type: 'text',
+                    text: JSON.stringify({
+                      ok: false,
+                      status: 'static_hygiene_warning',
+                      issues: hygieneIssues,
+                      instruction:
+                        '交付物未通过宿主内置轻量静态体检（发现空文件、未完成占位符或已核实的 403/404/410 死链）。请清理修复上述问题后重新调用 submit_deliverable（若确认属合理展示内容，再次提交将直接放行）。',
+                    }),
+                  },
+                ],
+                details: { ok: false, status: 'static_hygiene_warning', issues: hygieneIssues },
+              };
             }
           }
 
@@ -1118,6 +1626,7 @@ export class PiSdkAdapter implements PiEngine {
           };
           const d = digest(payload);
           evidence.push(`deliverable:${d}`);
+          guardrail.markDeliverableSubmitted();
           c.emit({ kind: 'deliverable.submitted', payload: { ...payload, digest: d } });
           c.emit({
             kind: 'tool.finished',
@@ -1340,6 +1849,7 @@ export class PiSdkAdapter implements PiEngine {
           const d = digest(payload);
           deliveryPublished = true;
           evidence.push(`delivery:${d}`);
+          guardrail.markDeliverableSubmitted();
           c.emit({ kind: 'delivery.published', payload: { ...payload, digest: d } });
           c.emit({
             kind: 'tool.finished',
@@ -1481,12 +1991,64 @@ export class PiSdkAdapter implements PiEngine {
       customTools.push(harmTool as unknown as ToolDefinition);
     }
 
+    if (host.tools.includes('prune_team_skill')) {
+      const pruneParams = Type.Object(
+        {
+          member_id: Type.String({ description: '目标团队成员 ID' }),
+          action: Type.Union([Type.Literal('archive'), Type.Literal('merge')], {
+            description: 'archive=归档僵尸/低价值技能释放槽位；merge=将重复/同义技能合并进 merge_into_slug 后归档源技能',
+          }),
+          slug: Type.String({ description: '待归档或被合并的源技能 slug' }),
+          merge_into_slug: Type.Optional(Type.String({ description: '当 action="merge" 时必填：目标保留技能 slug（同一成员）' })),
+          merged_content: Type.Optional(Type.String({ description: '当 action="merge" 时可选：融合两个技能精华后的完整 SKILL.md' })),
+          supporting_files: Type.Optional(
+            Type.Record(Type.String(), Type.String(), {
+              description: '当 action="merge" 时可选：同步更新或新增的附属文件（如 references/...、scripts/...、templates/...）',
+            }),
+          ),
+          reason: Type.String({ description: '归档或合并减重理由' }),
+        },
+        { additionalProperties: false },
+      );
+      const pruneTool: ToolDefinition<typeof pruneParams> = {
+        name: 'prune_team_skill',
+        label: '归档或合并冗余成员技能（做减法）',
+        description: 'Archive a low-utility/zero-use skill or merge a redundant duplicate skill into a canonical skill on the same member during Team Dream.',
+        parameters: pruneParams,
+        executionMode: 'sequential',
+        execute: async (callId, args) => {
+          authorize('prune_team_skill', callId);
+          spend();
+          const startedAt = Date.now();
+          c.emit({
+            kind: 'tool.started',
+            payload: { tool_call_id: callId, tool: 'prune_team_skill', member_id: args.member_id, action: args.action, slug: args.slug },
+          });
+          requireRule(Boolean(c.dreamBridge), 'dream_bridge_unavailable');
+          const res = await c.dreamBridge!.pruneSkill({
+            member_id: args.member_id.trim(),
+            action: args.action,
+            slug: args.slug.trim(),
+            ...(args.merge_into_slug?.trim() ? { merge_into_slug: args.merge_into_slug.trim() } : {}),
+            ...(args.merged_content !== undefined ? { merged_content: args.merged_content } : {}),
+            ...(args.supporting_files !== undefined ? { supporting_files: args.supporting_files } : {}),
+            reason: args.reason.trim(),
+          });
+          dreamActions += 1;
+          c.emit({ kind: 'skill.pruned', payload: { member_id: args.member_id, action: args.action, slug: args.slug, result: res } });
+          c.emit({ kind: 'tool.finished', payload: { tool_call_id: callId, tool: 'prune_team_skill', outcome: 'ok', duration_ms: Date.now() - startedAt } });
+          return { content: [{ type: 'text', text: JSON.stringify(res) }], details: { ok: true } };
+        },
+      };
+      customTools.push(pruneTool as unknown as ToolDefinition);
+    }
+
     if (host.tools.includes('consolidate_fork_member')) {
       const consParams = Type.Object(
         {
           fork_member_id: Type.String({ description: '待处置的临时并行分身（ephemeral_fork）成员 ID' }),
           decision: Type.Union([Type.Literal('merge_and_retire'), Type.Literal('promote')]),
-          target_member_id: Type.Optional(Type.String({ description: '可选：指定合流目标常驻核心成员 ID（默认自动沿血缘追溯母体）' })),
+          target_member_id: Type.Optional(Type.String({ description: '可选：指定合流目标常驻成员 ID（默认自动沿血缘追溯母体）' })),
           skills_to_merge: Type.Optional(Type.Array(Type.String({ description: '指定要合流的技能 slug 列表；不填默认合流全部新增/修改技能' }))),
           merged_skills: Type.Optional(
             Type.Array(
@@ -1501,16 +2063,16 @@ export class PiSdkAdapter implements PiEngine {
               { description: '当遇到母体与分身双边并发修改同名技能冲突（skill_merge_conflict）时，提供融合后的完整内容' },
             ),
           ),
-          promoted_display_name: Type.Optional(Type.String({ description: '当 decision="promote" 时的新专长常驻名称' })),
-          promoted_bio: Type.Optional(Type.String({ description: '当 decision="promote" 时的新专长简介' })),
-          reason: Type.String({ description: '归并退役或转正晋升的理由' }),
+          promoted_display_name: Type.Optional(Type.String({ description: '当 decision="promote" 时的新名称' })),
+          promoted_bio: Type.Optional(Type.String({ description: '当 decision="promote" 且该分身尚无自述 bio 时的兜底简介（不会覆写其已有 bio）' })),
+          reason: Type.String({ description: '归并退役或晋升的理由' }),
         },
         { additionalProperties: false },
       );
       const consTool: ToolDefinition<typeof consParams> = {
         name: 'consolidate_fork_member',
-        label: '合流退役或转正晋升临时并行分身',
-        description: 'Merge an ephemeral fork worker skills back into its core parent and retire the clone, or promote a genuinely distinct new domain specialist to permanent core roster.',
+        label: '合流退役或晋升临时并行分身',
+        description: 'Merge an ephemeral fork worker skills & working notes back into its ancestor and retire the clone, or promote a genuinely distinct new direction to core.',
         parameters: consParams,
         executionMode: 'sequential',
         execute: async (callId, args) => {
@@ -1546,17 +2108,144 @@ export class PiSdkAdapter implements PiEngine {
       customTools.push(consTool as unknown as ToolDefinition);
     }
 
+    if (host.tools.includes('manage_team_roster')) {
+      const rosterParams = Type.Object(
+        {
+          action: Type.Union(
+            [
+              Type.Literal('plan_merge_handover'),
+              Type.Literal('move_to_reserve'),
+              Type.Literal('promote_to_core'),
+            ],
+            {
+              description:
+                '名册治理动作：plan_merge_handover（N→1 合岗交接晋升）/ move_to_reserve（将窄域低频专才移入储备池，保留全部技能与段位，减少常驻名片噪声）/ promote_to_core（将储备池专才升回常驻 core）',
+            },
+          ),
+          member_id: Type.Optional(
+            Type.String({ description: '当 action 为 move_to_reserve 或 promote_to_core 时必填：目标专才 ID' }),
+          ),
+          target_member_id: Type.Optional(
+            Type.String({ description: '当 action 为 plan_merge_handover 时必填：留任并承接整合的主干常驻专才 ID（须 ≥ 全部源成员所在段）' }),
+          ),
+          source_member_ids: Type.Optional(
+            Type.Array(Type.String({ minLength: 1 }), {
+              minItems: 1,
+              description: '当 action 为 plan_merge_handover 时必填：待并出退役的源常驻专才 ID 列表（支持 1 名或多名 N→1 合岗，且不得与其他合岗组交叉）',
+            }),
+          ),
+          role_expectation: Type.Optional(
+            Type.String({
+              description:
+                '当 action 为 plan_merge_handover 时必填：用 1–3 句清晰定义留任主干专才的【单一长期角色定位与能力边界】；严禁罗列“承接A的X、B的Y、C的Z”大满贯清单，也不要要求接收方全盘保留退役同事的全部经验',
+            }),
+          ),
+          reason: Type.String({ description: '作出本次组织治理动作的客观理由' }),
+        },
+        { additionalProperties: false },
+      );
+      const rosterTool: ToolDefinition<typeof rosterParams> = {
+        name: 'manage_team_roster',
+        label: '团队名册治理（合岗交接 / 移入储备池 / 晋升常驻）',
+        description:
+          'Manage team roster during Team Dream: (1) plan_merge_handover for N->1 specialist consolidation (write a single clear long-term role_expectation; do not concatenate retired members into a laundry list); (2) move_to_reserve to park narrow/specialized members in reserve while preserving all skills & rank; (3) promote_to_core to return a reserve specialist to active core roster.',
+        parameters: rosterParams,
+        executionMode: 'sequential',
+        execute: async (callId, args) => {
+          authorize('manage_team_roster', callId);
+          spend();
+          const startedAt = Date.now();
+          c.emit({
+            kind: 'tool.started',
+            payload: {
+              tool_call_id: callId,
+              tool: 'manage_team_roster',
+              action: args.action,
+              ...(args.member_id ? { member_id: args.member_id } : {}),
+              ...(args.target_member_id ? { target_member_id: args.target_member_id } : {}),
+              ...(args.source_member_ids ? { source_member_ids: args.source_member_ids } : {}),
+            },
+          });
+          requireRule(Boolean(c.dreamBridge?.manageTeamRoster), 'dream_bridge_unavailable');
+          let res: unknown;
+          if (args.action === 'move_to_reserve' || args.action === 'promote_to_core') {
+            const memberId = args.member_id?.trim() ?? '';
+            requireRule(Boolean(memberId), 'roster_member_id_required');
+            res = await c.dreamBridge!.manageTeamRoster!({
+              action: args.action,
+              member_id: memberId,
+              reason: args.reason.trim(),
+            });
+          } else {
+            const targetId = args.target_member_id?.trim() ?? '';
+            const sourceIds = (args.source_member_ids ?? []).map(id => id.trim()).filter(Boolean);
+            const roleExp = args.role_expectation?.trim() ?? '';
+            requireRule(Boolean(targetId) && sourceIds.length > 0 && Boolean(roleExp), 'merge_handover_fields_required');
+            res = await c.dreamBridge!.manageTeamRoster!({
+              action: 'plan_merge_handover',
+              target_member_id: targetId,
+              source_member_ids: sourceIds,
+              role_expectation: roleExp,
+              reason: args.reason.trim(),
+            });
+          }
+          dreamActions += 1;
+          c.emit({
+            kind: 'roster.managed',
+            payload: {
+              action: args.action,
+              ...(args.member_id ? { member_id: args.member_id } : {}),
+              ...(args.target_member_id ? { target_member_id: args.target_member_id } : {}),
+              ...(args.source_member_ids ? { source_member_ids: args.source_member_ids } : {}),
+              result: res,
+            },
+          });
+          c.emit({ kind: 'tool.finished', payload: { tool_call_id: callId, tool: 'manage_team_roster', outcome: 'ok', duration_ms: Date.now() - startedAt } });
+          return { content: [{ type: 'text', text: JSON.stringify(res) }], details: { ok: true } };
+        },
+      };
+      customTools.push(rosterTool as unknown as ToolDefinition);
+    }
+
+    if (host.tools.includes('view_member_notes')) {
+      const viewNotesParams = Type.Object(
+        {
+          member_id: Type.String({ description: '要核查工作笔记的团队成员 ID' }),
+        },
+        { additionalProperties: false },
+      );
+      const viewNotesTool: ToolDefinition<typeof viewNotesParams> = {
+        name: 'view_member_notes',
+        label: '核查成员工作笔记',
+        description: 'Inspect a team member active working notes during Team Dream to diagnose issues or decide roster merges/promotions.',
+        parameters: viewNotesParams,
+        executionMode: 'sequential',
+        execute: async (callId, args) => {
+          authorize('view_member_notes', callId);
+          spend();
+          const startedAt = Date.now();
+          c.emit({ kind: 'tool.started', payload: { tool_call_id: callId, tool: 'view_member_notes', member_id: args.member_id } });
+          requireRule(Boolean(c.dreamBridge?.viewMemberNotes), 'dream_bridge_unavailable');
+          const res = await c.dreamBridge!.viewMemberNotes!({ member_id: args.member_id.trim() });
+          c.emit({ kind: 'tool.finished', payload: { tool_call_id: callId, tool: 'view_member_notes', outcome: 'ok', duration_ms: Date.now() - startedAt } });
+          return { content: [{ type: 'text', text: JSON.stringify(res) }], details: { ok: true } };
+        },
+      };
+      customTools.push(viewNotesTool as unknown as ToolDefinition);
+    }
+
     if (host.tools.includes('complete_team_dream')) {
       const doneParams = Type.Object(
         {
-          summary: Type.String({ description: '本次团队做梦整编总结（修剪了哪些方言、沉淀了哪条通用公约、归并/晋升了哪些分身）' }),
+          team_adjustment_needed: Type.Optional(Type.Boolean({ description: '本次是否需要对团队（编制/技能/公约）做出调整；false 表示无需动团队轻量收口' })),
+          summary: Type.String({ description: '本次团队整编总结（是否调整了团队成员/合岗交接/技能/公约）' }),
         },
         { additionalProperties: false },
       );
       const doneTool: ToolDefinition<typeof doneParams> = {
         name: 'complete_team_dream',
-        label: '完成团队做梦整编并收口',
-        description: 'Finalize the Team Dream consolidation session with a concise summary.',
+        label: '完成团队整编并收口',
+        description: 'Finalize the Team Dream consolidation session with whether team adjustment was needed and a concise summary.',
         parameters: doneParams,
         executionMode: 'sequential',
         execute: async (callId, args) => {
@@ -1566,7 +2255,11 @@ export class PiSdkAdapter implements PiEngine {
           c.emit({ kind: 'tool.started', payload: { tool_call_id: callId, tool: 'complete_team_dream' } });
           const cleanSummary = args.summary.trim().slice(0, 2000);
           requireRule(cleanSummary.length > 0, 'dream_summary_empty');
-          const payload = { summary: cleanSummary, actions_count: dreamActions };
+          const payload = {
+            summary: cleanSummary,
+            ...(args.team_adjustment_needed !== undefined ? { team_adjustment_needed: args.team_adjustment_needed } : {}),
+            actions_count: dreamActions,
+          };
           const d = digest(payload);
           dreamCompleted = true;
           evidence.push(`team_dream:${d}`);
@@ -1593,7 +2286,7 @@ export class PiSdkAdapter implements PiEngine {
       ? {
           ...c.personaBridge,
           onPersonaEvent: (idInfo: Parameters<NonNullable<typeof c.personaBridge.onPersonaEvent>>[0], evt: { kind: string; payload: Record<string, unknown> }) => {
-            if (evt.kind === 'skill.managed' || evt.kind === 'memory.managed' || evt.kind === 'persona.updated') {
+            if (evt.kind === 'skill.managed' || evt.kind === 'note.managed' || evt.kind === 'memory.managed' || evt.kind === 'persona.updated') {
               reflectionActions += 1;
             }
             c.emit(evt);
@@ -1608,10 +2301,24 @@ export class PiSdkAdapter implements PiEngine {
       cwd: workspace,
       agentDir,
       systemPrompt: host.systemPrompt,
-      ...(bridgedPersona ? { ports: { hermesPersona: bridgedPersona } } : {}),
+      ports: {
+        deepReadWorkspaceRoot: workspace,
+        ...(bridgedPersona ? { hermesPersona: bridgedPersona } : {}),
+      },
     });
 
-    const thinkingLevel = c.manifest.persona_snapshot?.runner_config?.thinking_level ?? 'off';
+    const thinkingLevel = routed.thinkingLevel;
+    c.emit({
+      kind: 'model.routed',
+      payload: {
+        role: host.role,
+        provider: routed.modelRef.provider,
+        model_id: routed.modelRef.id,
+        thinking_level: thinkingLevel,
+        route_source: routed.routeSource,
+        is_final_delivery: c.manifest.workitem.meta?.is_final_delivery === true,
+      },
+    });
     const options: CreateAgentSessionOptions = {
       cwd: workspace,
       agentDir,
@@ -1634,31 +2341,83 @@ export class PiSdkAdapter implements PiEngine {
     const created = await this.factory(options);
     session = created.session;
     let unsubscribe = () => {};
-    // Pi 的 loop 没有墙钟上限：宿主只判「静默」，不判「跑了多久」。
-    // idleMs = 完全没有任何引擎事件的容忍窗口；toolCapMs = 单个工具完全无输出的容忍窗口。
-    const idleMs = [this.runTimeoutMs, host.budget.timeoutMs].filter(ms => ms > 0).sort((a, b) => a - b)[0] ?? 0;
-    const liveness = createStallDetector({ idleMs, toolCapMs: this.toolTimeoutMs });
-    const tickMs = Math.max(1000, Math.min(30000, Math.floor((idleMs || this.toolTimeoutMs || 60000) / 20)));
-    const watchdog = setInterval(() => {
-      const signal = liveness.check();
-      if (signal === null) return;
+    const activeToolArgs = new Map<string, { toolName: string; args: unknown }>();
+    const applyGuardrailDecision = (decision: GuardrailDecision): void => {
+      if (decision.action === 'none' || pause || c.signal.aborted) return;
+      if (decision.action === 'steer') {
+        c.emit({
+          kind: 'engine.warning',
+          payload: {
+            code: decision.code,
+            cause: 'guardrail_steer',
+            detail: decision.detail,
+            used: guard.used,
+          },
+        });
+        if (session) {
+          void session.steer(decision.message).catch(() => {});
+          c.emit({
+            kind: 'worker.steered',
+            payload: { source_kind: 'runtime_guardrail', code: decision.code, message: decision.message },
+          });
+        }
+        return;
+      }
       clearInterval(watchdog);
-      stalledExhaustion = { limit: 'timeout', value: signal.value };
+      guardrailExhaustion = { limit: decision.limit, value: decision.value };
       c.emit({
         kind: 'engine.warning',
         payload: {
-          code: signal.reason === 'tool' ? 'tool_stalled' : 'run_stalled',
-          cause: signal.reason,
-          limit_ms: signal.value,
-          idle_ms: idleMs,
-          tool_cap_ms: this.toolTimeoutMs,
-          active_tools: liveness.toolCount,
+          code: decision.code,
+          cause: 'guardrail_abort',
+          limit: decision.limit,
+          value: decision.value,
+          detail: decision.detail,
           used: guard.used,
         },
       });
-      c.emit({ kind: 'budget_exhausted', payload: { limit: 'timeout', value: signal.value, cause: signal.reason, used: guard.used, labels: host.labels } });
+      c.emit({
+        kind: 'budget_exhausted',
+        payload: {
+          limit: decision.limit,
+          value: decision.value,
+          cause: decision.code,
+          used: guard.used,
+          labels: host.labels,
+        },
+      });
       pause = true;
       abort();
+    };
+    // 宿主同时监控两层护栏：
+    // 1) 静默失联探测（idleMs / toolCapMs）：防上游长久无响应；
+    // 2) v2.4 三维度工程护栏（RuntimeGuardrail）：硬墙钟熔断、75% 软提醒与综合死循环哨兵。
+    const idleMs = [this.runTimeoutMs, host.budget.timeoutMs].filter(ms => ms > 0).sort((a, b) => a - b)[0] ?? 0;
+    const liveness = createStallDetector({ idleMs, toolCapMs: this.toolTimeoutMs });
+    const tickMs = Math.max(1000, Math.min(15000, Math.floor((idleMs || this.toolTimeoutMs || 60000) / 20)));
+    const watchdog = setInterval(() => {
+      const signal = liveness.check();
+      if (signal !== null) {
+        clearInterval(watchdog);
+        stalledExhaustion = { limit: 'timeout', value: signal.value };
+        c.emit({
+          kind: 'engine.warning',
+          payload: {
+            code: signal.reason === 'tool' ? 'tool_stalled' : 'run_stalled',
+            cause: signal.reason,
+            limit_ms: signal.value,
+            idle_ms: idleMs,
+            tool_cap_ms: this.toolTimeoutMs,
+            active_tools: liveness.toolCount,
+            used: guard.used,
+          },
+        });
+        c.emit({ kind: 'budget_exhausted', payload: { limit: 'timeout', value: signal.value, cause: signal.reason, used: guard.used, labels: host.labels } });
+        pause = true;
+        abort();
+        return;
+      }
+      applyGuardrailDecision(guardrail.checkClock());
     }, tickMs);
     c.signal.addEventListener('abort', abort, { once: true });
     // Leader 的正文走 `reply_user` 工具调用，SDK 只会在 `toolcall_delta` / `toolcall_end` 里增量解析参数，
@@ -1667,7 +2426,7 @@ export class PiSdkAdapter implements PiEngine {
 
     try {
       requireRule(
-        !created.modelFallbackMessage && session.model?.id === c.manifest.model.id && session.model.provider === c.manifest.model.provider,
+        !created.modelFallbackMessage && session.model?.id === routed.modelRef.id && session.model.provider === routed.modelRef.provider,
         'model_fallback_rejected',
       );
       unsubscribe = session.subscribe(event => {
@@ -1723,6 +2482,7 @@ export class PiSdkAdapter implements PiEngine {
         }
         if (event.type === 'tool_execution_start') {
           liveness.toolStarted();
+          activeToolArgs.set(event.toolCallId, { toolName: event.toolName, args: event.args });
           if (!selfManagedToolNames.has(event.toolName)) {
             try {
               spend();
@@ -1747,6 +2507,8 @@ export class PiSdkAdapter implements PiEngine {
         }
         if (event.type === 'tool_execution_end') {
           liveness.toolEnded();
+          const tracked = activeToolArgs.get(event.toolCallId);
+          activeToolArgs.delete(event.toolCallId);
           if (!selfManagedToolNames.has(event.toolName)) {
             c.emit({
               kind: 'tool.finished',
@@ -1759,12 +2521,35 @@ export class PiSdkAdapter implements PiEngine {
               },
             });
           }
+          if (event.toolName === 'bash' && host.sandboxEnabled) {
+            void computeWorkspaceSignature(workspace)
+              .catch(() => undefined)
+              .then(sig => {
+                applyGuardrailDecision(
+                  guardrail.recordToolCall({
+                    toolName: event.toolName,
+                    args: tracked?.args,
+                    isError: Boolean(event.isError),
+                    ...(sig ? { workspaceSignature: sig } : {}),
+                  }),
+                );
+              });
+          } else {
+            applyGuardrailDecision(
+              guardrail.recordToolCall({
+                toolName: event.toolName,
+                args: tracked?.args,
+                isError: Boolean(event.isError),
+              }),
+            );
+          }
         }
         if (event.type === 'message_end') {
           replyUserStreamedLen.clear();
           const message = event.message as { role?: string; stopReason?: string; content?: unknown };
           if (message.role === 'assistant' && typeof message.stopReason === 'string') {
             lastAssistantStopReason = message.stopReason;
+            lastAssistantEmptyStop = message.stopReason === 'stop' && isEmptyOrThinkingOnlyContent(message.content);
             if (message.stopReason === 'error') stopReason = 'error';
             else if (message.stopReason === 'stop' || message.stopReason === 'toolUse') stopReason = 'stop';
           }
@@ -1789,18 +2574,100 @@ export class PiSdkAdapter implements PiEngine {
       await session.waitForIdle();
       requireRule(session.isIdle && settled, 'pi_not_settled');
 
-      // 输出被 max_tokens 截断（stop_reason='length'）时，模型往往把预算全花在 thinking 上、
-      // 一个工具调用都没发出来。Pi 自己的 recoverable-length 只在 output < 上限时触发，
-      // 顶满上限的情况交回宿主——所以这里补一次有界续跑，逼它把已经想好的东西落盘，
-      // 而不是把整轮 attempt 判死（历史故障：t1b 连续三次 0 交付）。
-      while (lastAssistantStopReason === 'length' && lengthContinuations < LENGTH_CONTINUATION_LIMIT && !pause && !c.signal.aborted) {
-        lengthContinuations += 1;
-        c.emit({ kind: 'agent.length_continuation', payload: { attempt: lengthContinuations, limit: LENGTH_CONTINUATION_LIMIT, stop_reason: 'length', used: guard.used } });
-        lastAssistantStopReason = 'stop';
-        await session.prompt(LENGTH_CONTINUATION_PROMPT[host.role]);
-        if (pause || c.signal.aborted) await session.abort();
-        await session.waitForIdle();
-        requireRule(session.isIdle && settled, 'pi_not_settled');
+      // 独立解耦三类有界续跑：
+      // 1) 输出截断（stop_reason='length'）：reasoning 吃满 max_tokens 时补 1 次落盘；
+      // 2) 底层纯 thinking / 空响应停机（上游网关/推理模型偶发只吐 thinking 无正文也无 toolCall）：
+      //    独立自愈重试（默认最多 3 次），绝不消耗下方的业务交付提醒配额；
+      // 3) 业务收尾提醒（偶发成果写完但忘了调 submit_deliverable）：原地提醒 1 次补提交。
+      const parsedEmptyLimit = Number(process.env.EMPTY_STOP_CONTINUATION_LIMIT ?? DEFAULT_EMPTY_STOP_CONTINUATION_LIMIT);
+      const emptyStopContinuationLimit = Number.isFinite(parsedEmptyLimit)
+        ? Math.max(0, Math.min(5, Math.floor(parsedEmptyLimit)))
+        : DEFAULT_EMPTY_STOP_CONTINUATION_LIMIT;
+      const isFinalDelivery = c.manifest.workitem.meta?.is_final_delivery === true;
+      const isRoleOutcomeMissing = (): boolean => {
+        if (host.role === 'workitem_execution' && host.sandboxEnabled && c.manifest.action_slots.length === 0) {
+          if (!evidence.some(e => e.startsWith('deliverable:'))) return true;
+          if (isFinalDelivery && !evidence.some(e => e.startsWith('delivery:'))) return true;
+          return false;
+        }
+        if (host.role === 'leader_decision') {
+          return (
+            !acceptedPlan &&
+            !planKept &&
+            !failureDecisionMade &&
+            !workerDirectiveIssued &&
+            !teamBroadcastPublished &&
+            !leaderReplySubmitted
+          );
+        }
+        if (host.role === 'leader_delivery') return !deliveryPublished;
+        if (host.role === 'team_dream') return !dreamCompleted;
+        if (host.role === 'worker_failure_reflection') return !failureReportSubmitted;
+        if (host.role === 'worker_reflection') return reflectionActions === 0;
+        return evidence.length === 0;
+      };
+
+      while (!pause && !c.signal.aborted && !aborted && !guard.exhausted && !stalledExhaustion) {
+        if (lastAssistantStopReason === 'length' && lengthContinuations < LENGTH_CONTINUATION_LIMIT) {
+          lengthContinuations += 1;
+          c.emit({
+            kind: 'agent.length_continuation',
+            payload: { attempt: lengthContinuations, limit: LENGTH_CONTINUATION_LIMIT, stop_reason: 'length', used: guard.used },
+          });
+          lastAssistantStopReason = 'stop';
+          lastAssistantEmptyStop = false;
+          await session.prompt(LENGTH_CONTINUATION_PROMPT[host.role]);
+          if (pause || c.signal.aborted) await session.abort();
+          await session.waitForIdle();
+          requireRule(session.isIdle && settled, 'pi_not_settled');
+          continue;
+        }
+
+        if (
+          stopReason === 'stop' &&
+          lastAssistantEmptyStop &&
+          isRoleOutcomeMissing() &&
+          emptyStopContinuations < emptyStopContinuationLimit
+        ) {
+          emptyStopContinuations += 1;
+          c.emit({
+            kind: 'agent.empty_stop_continuation',
+            payload: { attempt: emptyStopContinuations, limit: emptyStopContinuationLimit, role: host.role, used: guard.used },
+          });
+          lastAssistantEmptyStop = false;
+          await session.prompt(EMPTY_STOP_CONTINUATION_PROMPT);
+          if (pause || c.signal.aborted) await session.abort();
+          await session.waitForIdle();
+          requireRule(session.isIdle && settled, 'pi_not_settled');
+          continue;
+        }
+
+        if (
+          host.sandboxEnabled &&
+          host.role === 'workitem_execution' &&
+          c.manifest.action_slots.length === 0 &&
+          !evidence.some(e => e.startsWith('deliverable:')) &&
+          stopReason === 'stop' &&
+          lastAssistantStopReason !== 'length' &&
+          deliverableContinuations < DELIVERABLE_CONTINUATION_LIMIT
+        ) {
+          deliverableContinuations += 1;
+          const reminderPrompt = isFinalDelivery
+            ? '你尚未调用 `submit_deliverable`（以及最终报告所需的 `publish_project_delivery`）提交本工作项成果。若成果文件已写入工作区，请立即调用 `submit_deliverable` 提交并通过校验，再调用 `publish_project_delivery(report_file=...)` 原样发布；若尚未落盘，请立刻落盘并提交。'
+            : '你尚未调用 `submit_deliverable` 提交本工作项的交付成果。若成果文件已写入工作区，请立即调用 `submit_deliverable` 提交该文件路径与简要说明；若尚未落盘，请立刻将完整成果写入文件后调用 `submit_deliverable`。';
+          c.emit({
+            kind: 'agent.deliverable_continuation',
+            payload: { attempt: deliverableContinuations, limit: DELIVERABLE_CONTINUATION_LIMIT, used: guard.used },
+          });
+          lastAssistantEmptyStop = false;
+          await session.prompt(reminderPrompt);
+          if (pause || c.signal.aborted) await session.abort();
+          await session.waitForIdle();
+          requireRule(session.isIdle && settled, 'pi_not_settled');
+          continue;
+        }
+
+        break;
       }
 
       if (host.role === 'worker_reflection' && stopReason === 'stop' && !aborted) {
@@ -1856,6 +2723,14 @@ export class PiSdkAdapter implements PiEngine {
         !leaderReplySubmitted
       ) {
         const entries = manager.getEntries() as unknown as { type?: string; message?: { role?: string; content?: unknown } }[];
+        const hadFailedProposePlan = entries.some(
+          entry =>
+            entry?.message?.role === 'assistant' &&
+            Array.isArray(entry.message.content) &&
+            (entry.message.content as { type?: string; name?: string }[]).some(
+              block => block?.type === 'toolCall' && block?.name === 'propose_plan',
+            ),
+        );
         const assistantTexts: string[] = [];
         for (const entry of entries) {
           if (entry?.message?.role === 'assistant' && Array.isArray(entry.message.content)) {
@@ -1867,7 +2742,9 @@ export class PiSdkAdapter implements PiEngine {
           }
         }
         const combined = assistantTexts.at(-1)?.slice(0, 6000) ?? '';
-        if (combined.length > 0) {
+        // If Leader attempted `propose_plan` (e.g. malformed JSON rejected before execute) and still failed
+        // to submit an accepted plan, NEVER mask the failure by turning wrap-up prose into a fake `leader.replied`.
+        if (combined.length > 0 && !hadFailedProposePlan) {
           const hasPriorWorkitems = (c.manifest.project_context?.current_workitems?.length ?? 0) > 0;
           const inferredMode = !hasPriorWorkitems ? 'clarifying' : 'discussion';
           const fallbackReply = {
@@ -1882,7 +2759,7 @@ export class PiSdkAdapter implements PiEngine {
         }
       }
 
-      const effectiveExhausted = guard.exhausted ?? stalledExhaustion;
+      const effectiveExhausted = guard.exhausted ?? stalledExhaustion ?? guardrailExhaustion;
       // 「跑完了但没提交交付物」不再是宿主判定的失败：这不是 Pi 异常，交给 Leader 复核
       // （review.ts 对沙箱无交付物的 attempt 会给出 rework + required_changes）。
       const missingDeliverable =

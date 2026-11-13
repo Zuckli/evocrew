@@ -181,6 +181,7 @@ export function proposalFromPlanPayload(payload: unknown): LeaderPlanProposal {
    id: keyOf(item), title: text(item.title), description: text(item.description),
    acceptance_criteria: normalizeAcceptance(criteria),
    depends_on: depends.map(dep => byReference.get(dep) ?? dep),
+   ...(text(item.role_expectation) ? { role_expectation: text(item.role_expectation).slice(0, 1000) } : {}),
    ...(text(item.preferred_member_id) ? { preferred_member_id: text(item.preferred_member_id) } : {}),
    ...(Array.isArray(item.required_skills) ? { required_skills: (item.required_skills as unknown[]).map(s => text(s)).filter(Boolean) } : {}),
    ...(mode ? { assignment_mode: mode } : {}),

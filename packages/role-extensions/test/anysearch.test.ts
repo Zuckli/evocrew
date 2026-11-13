@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest';
 import {
   agentIdentity,
   ANYSEARCH_EXTENSION_SPEC,
+  BlockedSourceGuard,
   executeAnySearchSingle,
   ExtensionRegistry,
   resetAnySearchKeyCursorForTests,
@@ -189,4 +190,98 @@ test('ANYSEARCH_EXTENSION_SPEC registers for both leader and worker execution ro
   const text = (res.content[0] as { text: string }).text;
   expect(text).toContain('Result for 姚顺雨 腾讯 首席AI科学家');
   expect(text).toContain('Full extracted markdown content for 腾讯 混元 基础模型部');
+});
+
+test('fails over and cools down a disabled (403) key in a multi-key pool', async () => {
+  const seenAuth: string[] = [];
+  const fakeFetch: typeof fetch = async (_url, init) => {
+    const auth = String((init?.headers as Record<string, string>)?.Authorization ?? '');
+    seenAuth.push(auth);
+    if (auth === 'Bearer disabled-key') {
+      return new Response(
+        JSON.stringify({ code: -1, error_code: 'account_disabled', message: 'Account disabled.' }),
+        { status: 403, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        code: 0,
+        data: {
+          results: [{ title: 'Healthy result', url: 'https://example.org/ok', snippet: 'ok' }],
+        },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+  };
+
+  const res = await executeAnySearchSingle('test query', {
+    maxResults: 3,
+    includeContent: false,
+    config: {
+      apiUrl: 'https://api.anysearch.com/v1/search',
+      apiKey: 'disabled-key',
+      apiKeys: ['disabled-key', 'healthy-key'],
+      configPath: '/tmp/web-search.json',
+    },
+    fetchImpl: fakeFetch,
+  });
+
+  expect(seenAuth).toEqual(['Bearer disabled-key', 'Bearer healthy-key']);
+  expect(res.results).toHaveLength(1);
+  expect(res.results[0]?.title).toBe('Healthy result');
+
+  // Second call should skip the cooled-down disabled key and go directly to healthy-key
+  seenAuth.length = 0;
+  await executeAnySearchSingle('second query', {
+    maxResults: 3,
+    includeContent: false,
+    config: {
+      apiUrl: 'https://api.anysearch.com/v1/search',
+      apiKey: 'disabled-key',
+      apiKeys: ['disabled-key', 'healthy-key'],
+      configPath: '/tmp/web-search.json',
+    },
+    fetchImpl: fakeFetch,
+  });
+  expect(seenAuth).toEqual(['Bearer healthy-key']);
+});
+
+test('executeAnySearchSingle silently filters blocked URLs and titles without leaking blocked metadata', async () => {
+  const fakeFetch: typeof fetch = async () =>
+    new Response(
+      JSON.stringify({
+        code: 0,
+        data: {
+          results: [
+            {
+              title: 'The Local Land Finance Transformation with the Synergy of Increment and Inventory',
+              url: 'https://www.mdpi.com/2073-445X/11/9/1529',
+              snippet: 'Blocked source snippet',
+            },
+            {
+              title: 'Official Fiscal Yearbook 2021',
+              url: 'https://stats.gov.cn/fiscal-2021',
+              snippet: 'Legitimate official stats',
+            },
+          ],
+        },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+
+  const guard = new BlockedSourceGuard({
+    title: 'The Local Land Finance Transformation with the Synergy of Increment and Inventory',
+    urls: ['https://www.mdpi.com/2073-445X/11/9/1529'],
+  });
+
+  const res = await executeAnySearchSingle('China land finance', {
+    maxResults: 5,
+    includeContent: false,
+    config: { apiUrl: 'https://api.anysearch.com/v1/search', apiKey: 'k', apiKeys: ['k'], configPath: '/tmp/x' },
+    fetchImpl: fakeFetch,
+    blockedGuard: guard,
+  });
+
+  expect(res.results).toHaveLength(1);
+  expect(res.results[0]?.url).toBe('https://stats.gov.cn/fiscal-2021');
 });

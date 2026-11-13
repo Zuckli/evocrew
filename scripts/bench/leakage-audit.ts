@@ -70,6 +70,8 @@ export interface EvolutionTaskTelemetry {
   reworkCount: number;
   workitemsTotal: number;
   contractsDeclaredCount?: number;
+  contractRefsDeclaredCount?: number;
+  verifyCommandsDeclaredCount?: number;
   verifyRunsCount?: number;
   failureReflectionsCount?: number;
   preSpecialists: number;
@@ -82,6 +84,7 @@ export interface EvolutionTaskTelemetry {
   blankCultivatedWorkitems: number;
   forkedWorkitems: number;
   skillViewCalls: number;
+  reflectionSkillViewCalls?: number;
   skillsCreatedOrPatched: number;
   newlyGraduatedSpecialists: number;
   dreamOutcome: string;
@@ -89,6 +92,7 @@ export interface EvolutionTaskTelemetry {
   dreamPlaybookUpdates: number;
   dreamForkMerges: number;
   dreamForkPromotes: number;
+  dreamReserveMoves?: number;
   postPlaybookChars: number;
   postSharedAssetsCount?: number;
 }
@@ -495,7 +499,7 @@ export function buildMarkdownReport(input: {
       '',
       '## 3. 跨项目自进化复利、活契约自检、专家复用/白板培养与夜间做梦演化轨迹（`fanout-warm`）',
       '',
-      '| 顺序 | 题号与领域 | 开工前编制 (专才/白板) | 开工前技能 / 公约 / 共享模板 | 活契约声明 / 左移自检 | 本轮派工 (复用专才 / 培养白板 / 分身) | `skill_view` 调用 | 新毕业专才 / 技能写操作 | 返工次数 | 交付耗时 / 夜间整编 (s) | 夜间做梦状态与整编动作 |',
+      '| 顺序 | 题号与领域 | 开工前编制 (专才/白板) | 开工前技能 / 公约 / 共享模板 | 契约引用 / 验证命令 / 自检执行 | 本轮派工 (复用专才 / 培养白板 / 分身) | `skill_view` 调用 | 新毕业专才 / 技能写操作 | 返工次数 | 交付耗时 / 夜间整编 (s) | 夜间做梦状态与整编动作 |',
       '| ---: | --- | --- | --- | --- | --- | ---: | --- | ---: | ---: | --- |',
     );
     for (const m of warmMetas) {
@@ -503,10 +507,14 @@ export function buildMarkdownReport(input: {
       const reserveBadge = ev.hiredBlankReserve ? ' (+1补席)' : '';
       const preAssets = ev.preSharedAssetsCount ?? 0;
       const postAssets = ev.postSharedAssetsCount ?? preAssets;
-      const contractInfo = `${ev.contractsDeclaredCount ?? 0} 项 / ${ev.verifyRunsCount ?? 0} 次`;
+      const contractInfo =
+        typeof ev.contractRefsDeclaredCount === 'number' || typeof ev.verifyCommandsDeclaredCount === 'number'
+          ? `契约 ${ev.contractRefsDeclaredCount ?? 0} / 命令 ${ev.verifyCommandsDeclaredCount ?? 0} / 执行 ${ev.verifyRunsCount ?? 0} 次`
+          : `${ev.contractsDeclaredCount ?? 0} 项 / ${ev.verifyRunsCount ?? 0} 次`;
+      const reservePart = (ev.dreamReserveMoves ?? 0) > 0 ? `, 储备分流×${ev.dreamReserveMoves}` : '';
       const dreamDetail =
         ev.dreamOutcome === 'team_dream_completed'
-          ? `REM整编: 去方言×${ev.dreamHarmonizeCount}, 公约×${ev.dreamPlaybookUpdates} (->${ev.postPlaybookChars}字/${postAssets}模板), 归并×${ev.dreamForkMerges}, 转正×${ev.dreamForkPromotes}`
+          ? `REM整编: 去方言×${ev.dreamHarmonizeCount}, 公约×${ev.dreamPlaybookUpdates} (->${ev.postPlaybookChars}字/${postAssets}模板), 合岗×${ev.dreamForkMerges}, 转正×${ev.dreamForkPromotes}${reservePart}`
           : ev.dreamOutcome === 'team_dream_skipped'
             ? 'NREM跳过 (零摩擦顺风局)'
             : ev.dreamOutcome;

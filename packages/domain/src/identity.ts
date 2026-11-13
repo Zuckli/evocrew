@@ -10,10 +10,45 @@ export function publishExperience(member: Member, expectedHead: string | null, v
   immutable(version);
   return immutable({ ...member, memoryHead: version.id });
 }
+export const RANK_SUBLEVELS_PER_TIER = 3;
+
+/** Computes specialist tier (1-based: 1..3 -> 1, 4..6 -> 2, 7..9 -> 3, ...). */
+export function rankTier(rankLevel: number): number {
+  const safe = Number.isFinite(rankLevel) ? Math.max(1, Math.floor(rankLevel)) : 1;
+  return Math.floor((safe - 1) / RANK_SUBLEVELS_PER_TIER) + 1;
+}
+
+/** Computes specialist sublevel within a tier (1..3). Internal/UI only; never shown to Leader. */
+export function rankSublevel(rankLevel: number): number {
+  const safe = Number.isFinite(rankLevel) ? Math.max(1, Math.floor(rankLevel)) : 1;
+  return ((safe - 1) % RANK_SUBLEVELS_PER_TIER) + 1;
+}
+
+/** Internal/frontend full rank code (e.g. `1-1`, `1-3`, `2-1`). Never expose to Leader prompts/cards. */
+export function formatRankCode(rankLevel: number): string {
+  return `${rankTier(rankLevel)}-${rankSublevel(rankLevel)}`;
+}
+
+/** Leader-visible tier label (e.g. `1段`, `2段`). Intentionally omits sublevel. */
+export function formatRankTierLabel(rankLevel: number): string {
+  return `${rankTier(rankLevel)}段`;
+}
+
+export function isEvolutionWorkitemId(workitemId: string): boolean {
+  return (
+    workitemId.startsWith('__reflect__:') ||
+    workitemId.startsWith('__fail_reflect__:') ||
+    workitemId.startsWith('__merge__:')
+  );
+}
+
 export function assignmentMode(member: Member, targetTeam: string, busy: boolean, sameTaskRecovery: boolean): 'reuse' | 'fork' | 'queue' {
   if (member.role === 'leader') { requireRule(member.teamId === targetTeam, 'leader_team_fixed'); return 'reuse'; }
+  if (member.teamId !== targetTeam) return 'fork';
+  // Same-team specialists may execute multiple business workitems concurrently without forking;
+  // same-task recovery also reuses directly unless the same workitem is already active.
   if (sameTaskRecovery) return busy ? 'queue' : 'reuse';
-  return member.teamId !== targetTeam || busy ? 'fork' : 'reuse';
+  return 'reuse';
 }
 export function forkMember(source: Member, version: ExperienceVersion | null, target: { id: string; teamId: string; snapshotId: string }, readableSources: readonly string[]): { member: Member; snapshot: BranchSnapshot } {
   requireRule(source.role !== 'leader', 'leader_cannot_fork');
@@ -28,7 +63,13 @@ export function forkMember(source: Member, version: ExperienceVersion | null, ta
 export function reserveBinding(candidate: Binding, existing: readonly Binding[]): Binding {
   requireRule(candidate.state === 'reserved', 'binding_not_reserved');
   requireRule(!existing.some(b => b.state !== 'released' && b.id !== candidate.id && b.projectId === candidate.projectId && b.workitemId === candidate.workitemId && b.workRevision === candidate.workRevision), 'workitem_occupied');
-  if (candidate.role === 'member') requireRule(!existing.some(b => b.state !== 'released' && b.id !== candidate.id && b.memberId === candidate.memberId), 'member_occupied');
+  // Business workitems may run concurrently on the same specialist; personal evolution workitems serialize per member.
+  if (candidate.role === 'member' && isEvolutionWorkitemId(candidate.workitemId)) {
+    requireRule(
+      !existing.some(b => b.state !== 'released' && b.id !== candidate.id && b.memberId === candidate.memberId && isEvolutionWorkitemId(b.workitemId)),
+      'member_occupied',
+    );
+  }
   return immutable({ ...candidate });
 }
 export function releaseBinding(binding: Binding, evidence: { pmEndConfirmed: boolean; noContinuation: boolean; effectsTerminated: boolean; transferredAndIsolated: boolean; cancelledUnusedReservation: boolean }): Binding {

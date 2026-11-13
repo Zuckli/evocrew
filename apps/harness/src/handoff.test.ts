@@ -268,7 +268,7 @@ test('option C: a revision supersedes the pending proposal, and only the confirm
      WHERE m.tenant_id=$1 AND m.team_id=$2 AND m.role='member' AND m.lifecycle='active' AND mp.is_blank_slate`,
     [tenant, String(project.team_id)],
   )).rows[0]!;
-  expect(Number(workers.n)).toBeGreaterThanOrEqual(3);
+  expect(Number(workers.n)).toBe(0);
 
   // VFS: `rev-1` holds PROJECT_BRIEF.md, and the uploaded attachment is materialized under inputs/.
   const manifest = await service.vfs.readManifest(tenant, confirmed.project_id);

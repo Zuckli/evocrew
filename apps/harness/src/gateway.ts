@@ -16,6 +16,7 @@ import { settlePostDeliveryReflections as settleReflectionsPort, tickPostDeliver
 import { settleWorkerFailureReflections as settleFailureReflectionsPort, tickWorkerFailureReflections as tickFailureReflectionsPort } from './leader/failure-recovery.js';
 import { settleLeaderDeliveries as settleDeliveriesPort, tickLeaderDeliveries as tickDeliveriesPort } from './leader/delivery.js';
 import { settleTeamDreams as settleDreamsPort, tickTeamDreams as tickDreamsPort } from './leader/team-dream.js';
+import { settleTeamMerges as settleMergesPort, tickTeamMerges as tickMergesPort } from './leader/team-merge.js';
 import { isReservedSystemWorkitem } from './leader/activation.js';
 import { dispatchReadySet, type DispatchOutcome } from './dispatch/ready-set.js';
 import { reclaimExpiredLeases, type ReclaimedLease } from './dispatch/lease-reclaim.js';
@@ -221,9 +222,12 @@ export class HarnessService extends ApprovalHarness {
   return tickLeaderAttemptsPort(this, { holder: owner, leaseMs: this.leaderLaneLeaseMs(this.modelQueue.stats.deadlineMs), ...(tenant === undefined ? {} : { tenant }) });
  }
 
- /** Applies settled leader attempts: only a committed plan advances the mailbox cursor. */
+ /** Applies settled leader attempts: only a committed plan advances the mailbox cursor. Serialized across pods via advisory lock. */
  async settleLeaderAttempts(owner: string, tenant?: string): Promise<LeaderPlanSettlementOutcome[]> {
-  return settleLeaderAttemptsPort(this, { owner, holder: owner, ...(tenant === undefined ? {} : { tenant }) });
+  const locked = await this.tryWithControlLock(`settle_leader_attempts:${tenant ?? '*'}`, () =>
+   settleLeaderAttemptsPort(this, { owner, holder: owner, ...(tenant === undefined ? {} : { tenant }) }),
+  );
+  return locked.ran ? locked.value : [];
  }
 
  /** A failed plan keeps its mailbox entries unconsumed, so the next tick retries the same wake batch. */
@@ -316,13 +320,24 @@ export class HarnessService extends ApprovalHarness {
   return locked.ran ? locked.value : { created: 0, settled: 0 };
  }
 
- async tickTeamDreams(owner: string, tenant?: string): Promise<{ scheduled: number; skipped: number; settled: number }> {
+ async tickTeamDreams(owner: string, tenant?: string): Promise<{ scheduled: number; skipped: number; settled: number; merges_scheduled: number; merges_settled: number }> {
   const locked = await this.tryWithControlLock(`team-dreams:${tenant ?? '*'}`, async () => {
    const settled = await settleDreamsPort(this, { owner, ...(tenant === undefined ? {} : { tenant }) });
    const res = await tickDreamsPort(this, { owner, ...(tenant === undefined ? {} : { tenant }) });
-   return { scheduled: res.scheduled, skipped: res.skipped, settled };
+   const mergesSettled = await settleMergesPort(this, { owner, ...(tenant === undefined ? {} : { tenant }) });
+   const mergesRes = await tickMergesPort(this, { owner, ...(tenant === undefined ? {} : { tenant }) });
+   return { scheduled: res.scheduled, skipped: res.skipped, settled, merges_scheduled: mergesRes.scheduled, merges_settled: mergesSettled };
   });
-  return locked.ran ? locked.value : { scheduled: 0, skipped: 0, settled: 0 };
+  return locked.ran ? locked.value : { scheduled: 0, skipped: 0, settled: 0, merges_scheduled: 0, merges_settled: 0 };
+ }
+
+ async tickTeamMerges(owner: string, tenant?: string): Promise<{ scheduled: number; deferred: number; settled: number }> {
+  const locked = await this.tryWithControlLock(`team-merges:${tenant ?? '*'}`, async () => {
+   const settled = await settleMergesPort(this, { owner, ...(tenant === undefined ? {} : { tenant }) });
+   const res = await tickMergesPort(this, { owner, ...(tenant === undefined ? {} : { tenant }) });
+   return { scheduled: res.scheduled, deferred: res.deferred, settled };
+  });
+  return locked.ran ? locked.value : { scheduled: 0, deferred: 0, settled: 0 };
  }
 
  /**
@@ -381,7 +396,7 @@ export class HarnessService extends ApprovalHarness {
   try {
    const role=(await this.db.query('SELECT role FROM members WHERE tenant_id=$1 AND id=$2',[a.tenant,data.member_id])).rows[0]?.role;
    lane=await this.claimLeader(a,data.project_id,owner,30000,role==='leader'?'direct_execution':'decision');
-   await this.assign(a,data.project_id,{member_id:data.member_id,workitem_id:data.workitem_id,work_revision:data.work_revision,holder:owner,leader_epoch:Number(lane.epoch),request_id:data.command_id});
+   await this.assign(a,data.project_id,{member_id:data.member_id,workitem_id:data.workitem_id,work_revision:data.work_revision,holder:owner,leader_epoch:Number(lane.epoch),request_id:data.command_id,idempotent_if_running:true});
    if(role!=='leader')await this.finishLeader(a,data.project_id,owner,Number(lane.epoch),String(lane.mailbox_cursor));lane=null;
    await finishOutbox(this.db,job,owner,'done');
   } catch(error) {

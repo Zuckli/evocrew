@@ -1,12 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { appendEvent, appendOutbox, id, lockScope, type Audit, type DbRow, type PoolClient } from '@harness/db';
+import { appendEvent, appendOutbox, id, lockScope, parseRosterTier, sanitizePgJson, type Audit, type DbRow, type PoolClient } from '@harness/db';
 import { ProjectWorkspaceVfs } from '@harness/adapters';
 import { digest } from '../../../packages/db/src/repository.js';
-import { DomainError, nextEffect, requireRule, parseSnapshot, hasUnpairedToolCalls, validateDag, validateFence, type Fence, type LogicalEffect } from '@harness/domain';
-import type { ContextManifest, ExecutionLease, ManifestFailureTelemetry, ManifestPersonaSnapshot, ManifestProjectContext, ProjectProjection, SnapshotRef, WorkerEvent } from '@harness/contracts';
+import { DomainError, nextEffect, rankTier, requireRule, parseSnapshot, hasUnpairedToolCalls, validateDag, validateFence, type Fence, type LogicalEffect } from '@harness/domain';
+import type { ContextManifest, ExecutionLease, ManifestFailureTelemetry, ManifestPersonaSnapshot, ManifestProjectContext, ManifestWorkerNoteDigest, ProjectProjection, SnapshotRef, WorkerEvent } from '@harness/contracts';
 import { CommandHarness } from './commands.js';
-import { isReservedSystemWorkitem, LEADER_DELIVER_WORKITEM_ID, TEAM_DREAM_WORKITEM_ID, WORKER_FAIL_REFLECT_PREFIX, WORKER_REFLECT_PREFIX } from './leader/activation.js';
+import { isEvolutionSystemWorkitem, isReservedSystemWorkitem, LEADER_DELIVER_WORKITEM_ID, TEAM_DREAM_WORKITEM_ID, WORKER_FAIL_REFLECT_PREFIX, WORKER_MERGE_PREFIX, WORKER_REFLECT_PREFIX } from './leader/activation.js';
 import { canUnlockLeaderSteering, hasGenuineUserMessageWake } from './leader/steering.js';
 import { buildTeamDreamDigest } from './leader/team-dream.js';
 import { defaultAttemptStreamHub } from './stream-hub.js';
@@ -21,7 +21,7 @@ export const MAX_LEASE_TTL_MS = 600000;
 export class ExecutionHarness extends CommandHarness {
   readonly vfs = new ProjectWorkspaceVfs(resolve(process.env.VFS_ROOT ?? process.env.DATA_DIR ?? '.data'));
 
-  async assign(a: Audit, projectId: string, input: { member_id: string; workitem_id: string; work_revision: number; holder: string; leader_epoch: number; request_id: string }): Promise<DbRow> {
+  async assign(a: Audit, projectId: string, input: { member_id: string; workitem_id: string; work_revision: number; holder: string; leader_epoch: number; request_id: string; idempotent_if_running?: boolean }): Promise<DbRow> {
     return this.db.transaction(async c => {
       const policies = await this.lockPolicies(c, a.tenant, projectId);
       const lane = await this.assertLeader(c, a, projectId, input.holder, input.leader_epoch);
@@ -55,7 +55,12 @@ export class ExecutionHarness extends CommandHarness {
         requireRule(duplicate.rows[0].recovery_cursor.project_id === projectId && duplicate.rows[0].recovery_cursor.workitem_id === work.id, 'assignment_key_conflict');
         return duplicate.rows[0];
       }
-      const prior = await c.query('SELECT * FROM bindings WHERE tenant_id=$1 AND project_id=$2 AND workitem_id=$3 ORDER BY generation DESC LIMIT 1 FOR UPDATE', [a.tenant, projectId, work.id]);
+      // Order unreleased bindings first, then chronologically (`created_at DESC`) before `generation DESC`
+      // because `generation` is scoped per `binding_id` rather than globally per `workitem_id`.
+      const prior = await c.query(
+        "SELECT * FROM bindings WHERE tenant_id=$1 AND project_id=$2 AND workitem_id=$3 ORDER BY (state <> 'released') DESC, created_at DESC, generation DESC, id DESC LIMIT 1 FOR UPDATE",
+        [a.tenant, projectId, work.id],
+      );
       let b = prior.rows[0];
       if (b) {
         requireRule(b.state !== 'quiescing', 'binding_quiescing');
@@ -75,15 +80,37 @@ export class ExecutionHarness extends CommandHarness {
       }
       if (b) {
         requireRule(b.member_id === input.member_id, 'recovery_original_member_required');
-        if (b.state !== 'released') {
-          const live = (await c.query("SELECT * FROM attempts WHERE tenant_id=$1 AND binding_id=$2 AND writable AND phase='created' ORDER BY epoch DESC LIMIT 1", [a.tenant, b.id])).rows[0];
+        if (b.state !== 'released' && Number(b.work_revision) === work.revision) {
+          // Idempotent guard against multi-replica duplicate dispatch: always short-circuit if an
+          // unclaimed queued attempt already exists, and when invoked from automated ScheduleAssignment
+          // dispatch (`idempotent_if_running=true`), also short-circuit if a live unexpired Worker is
+          // already running this revision so sibling replicas never fence a healthy Worker!
+          const live = (
+            await c.query(
+              `SELECT a.*
+               FROM attempts a
+               JOIN execution_leases l ON l.tenant_id=a.tenant_id AND l.attempt_id=a.id
+               WHERE a.tenant_id=$1 AND a.binding_id=$2 AND a.writable
+                 AND (
+                   (a.phase='created' AND l.state='queued')
+                   OR ($3::boolean AND a.phase='running' AND l.state='active' AND l.deadline > clock_timestamp())
+                 )
+               ORDER BY a.epoch DESC LIMIT 1`,
+              [a.tenant, b.id, Boolean(input.idempotent_if_running)],
+            )
+          ).rows[0];
           if (live) return live;
         }
         await this.assertConcurrencyBudget(c, a.tenant);
         if (b.state === 'released') {
           requireRule(Number(b.work_revision) <= work.revision, 'reopen_revision_required');
-          const busy = await c.query("SELECT id FROM bindings WHERE tenant_id=$1 AND member_id=$2 AND state<>'released'", [a.tenant, b.member_id]);
-          requireRule(!busy.rowCount, 'recovery_waiting_original_member');
+          if (isEvolutionSystemWorkitem(work.id)) {
+            const busyEvo = await c.query(
+              "SELECT id FROM bindings WHERE tenant_id=$1 AND member_id=$2 AND state<>'released' AND (workitem_id LIKE '__reflect__:%' OR workitem_id LIKE '__fail_reflect__:%' OR workitem_id LIKE '__merge__:%')",
+              [a.tenant, b.member_id],
+            );
+            requireRule(!busyEvo.rowCount, 'evolution_member_busy');
+          }
           const newB = { ...b, generation: Number(b.generation) + 1, state: 'reserved', work_revision: work.revision };
           await this.repo.reserve(a, { id: String(newB.id), memberId: String(newB.member_id), projectId, workitemId: work.id, workRevision: work.revision, generation: newB.generation, role: newB.role as 'member' | 'leader', state: 'reserved' }, c);
           b = newB;
@@ -92,20 +119,34 @@ export class ExecutionHarness extends CommandHarness {
           b = { ...b, work_revision: work.revision };
         }
       } else {
+        // Release any lingering stale unreleased bindings on this workitem that no longer hold a writable attempt.
+        if (project.data.workspace_mode === 'sandbox_v1') {
+          await c.query(
+            `UPDATE bindings b
+             SET state='released', revision=revision+1
+             WHERE b.tenant_id=$1 AND b.project_id=$2 AND b.workitem_id=$3 AND b.state<>'released'
+               AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.tenant_id=b.tenant_id AND a.binding_id=b.id AND a.writable)`,
+            [a.tenant, projectId, work.id],
+          );
+        }
         await this.assertConcurrencyBudget(c, a.tenant);
         const m = (await c.query("SELECT m.*, t.lifecycle AS team_lifecycle FROM members m JOIN teams t ON t.tenant_id=m.tenant_id AND t.id=m.team_id WHERE m.tenant_id=$1 AND m.id=$2 FOR UPDATE OF m", [a.tenant, input.member_id])).rows[0];
         requireRule(m && m.lifecycle === 'active' && m.team_lifecycle === 'active', 'member_not_found');
         let memberId = String(m.id), role = m.role as 'member' | 'leader';
-        const busy = await c.query("SELECT * FROM bindings WHERE tenant_id=$1 AND member_id=$2 AND state<>'released'", [a.tenant, memberId]);
-        const isWorkerReflect = work.id.startsWith(WORKER_REFLECT_PREFIX) || work.id.startsWith(WORKER_FAIL_REFLECT_PREFIX);
+        const isEvolution = isEvolutionSystemWorkitem(work.id);
         if (role === 'leader') {
           requireRule(m.team_id === project.team_id, 'leader_team_fixed');
           requireRule(lane.slot === 'direct_execution', 'leader_direct_slot_required');
-        } else if (!isWorkerReflect && (busy.rowCount || m.team_id !== project.team_id)) {
+        } else if (isEvolution) {
+          const busyEvo = await c.query(
+            "SELECT id FROM bindings WHERE tenant_id=$1 AND member_id=$2 AND state<>'released' AND (workitem_id LIKE '__reflect__:%' OR workitem_id LIKE '__fail_reflect__:%' OR workitem_id LIKE '__merge__:%')",
+            [a.tenant, memberId],
+          );
+          if (busyEvo.rowCount) throw new DomainError('evolution_member_busy');
+        } else if (m.team_id !== project.team_id) {
+          // Cross-team assignment still explicitly clones into target team; same-team specialists execute concurrently without forking.
           memberId = (await this.repo.fork(a, memberId, String(project.team_id), input.request_id, [projectId], c)).id;
           role = 'member';
-        } else if (isWorkerReflect && busy.rowCount) {
-          throw new DomainError('reflection_member_busy');
         }
         const bindingId = id();
         await this.repo.reserve(a, { id: bindingId, memberId, projectId, workitemId: work.id, workRevision: work.revision, generation: 1, role, state: 'reserved' }, c);
@@ -147,7 +188,19 @@ export class ExecutionHarness extends CommandHarness {
     await lockScope(c, a.tenant, `binding:${b.id}`);
     const prior = (await c.query('SELECT * FROM attempts WHERE tenant_id=$1 AND binding_id=$2 ORDER BY epoch DESC LIMIT 1 FOR UPDATE', [a.tenant, b.id])).rows[0];
     const recovering = prior && ['created', 'running'].includes(String(prior.phase)) ? prior : null;
-    await c.query("UPDATE attempts SET writable=false,phase=CASE WHEN phase IN ('created','running') THEN 'recovering' ELSE phase END,revision=revision+1 WHERE tenant_id=$1 AND binding_id=$2 AND writable", [a.tenant, b.id]);
+    const fencedRows = (
+      await c.query(
+        "UPDATE attempts SET writable=false,phase=CASE WHEN phase IN ('created','running') THEN 'recovering' ELSE phase END,revision=revision+1 WHERE tenant_id=$1 AND binding_id=$2 AND writable RETURNING id",
+        [a.tenant, b.id],
+      )
+    ).rows;
+    // Never leave an active/queued execution lease dangling for 300s after its attempt was fenced.
+    if (fencedRows.length > 0) {
+      await c.query(
+        "UPDATE execution_leases SET state='expired' WHERE tenant_id=$1 AND attempt_id=ANY($2::text[]) AND state IN ('queued','active')",
+        [a.tenant, fencedRows.map(r => String(r.id))],
+      );
+    }
     if (prior?.id && project.data.workspace_mode === 'sandbox_v1') {
       await this.vfs.fenceAttemptLayer(String(prior.id)).catch(() => {});
     }
@@ -167,7 +220,36 @@ export class ExecutionHarness extends CommandHarness {
     let sandboxExtras: Partial<ContextManifest> = {};
     if (project.data.workspace_mode === 'sandbox_v1') {
       const profileRow = (await c.query('SELECT * FROM member_profiles WHERE tenant_id=$1 AND member_id=$2', [a.tenant, b.member_id])).rows[0];
-      const skillRows = (await c.query("SELECT slug, name, description, category, supporting_files FROM member_skills WHERE tenant_id=$1 AND member_id=$2 AND status='active' ORDER BY pinned DESC, use_count DESC, updated_at DESC", [a.tenant, b.member_id])).rows;
+      const cowParentId =
+        member.lifecycle === 'active' &&
+        profileRow?.roster_tier === 'ephemeral_fork' &&
+        typeof member.parent_member_id === 'string' &&
+        member.parent_member_id
+          ? String(member.parent_member_id)
+          : null;
+      // Append-only stable ordering (`pinned DESC, created_at ASC, slug ASC`) so `use_count` increments
+      // never reshuffle the Level-0 skill catalog and invalidate cross-attempt KV-cache prefixes.
+      const skillRows = cowParentId
+        ? (
+            await c.query(
+              `SELECT DISTINCT ON (slug) slug, name, description, category, supporting_files, pinned, created_at
+               FROM member_skills
+               WHERE tenant_id=$1 AND member_id = ANY($2::text[]) AND status='active'
+               ORDER BY slug ASC, (member_id = $3) DESC, created_at ASC`,
+              [a.tenant, [b.member_id, cowParentId], b.member_id],
+            )
+          ).rows.sort(
+            (x, y) =>
+              Number(Boolean(y.pinned)) - Number(Boolean(x.pinned)) ||
+              new Date(String(x.created_at)).getTime() - new Date(String(y.created_at)).getTime() ||
+              String(x.slug).localeCompare(String(y.slug)),
+          )
+        : (
+            await c.query(
+              "SELECT slug, name, description, category, supporting_files FROM member_skills WHERE tenant_id=$1 AND member_id=$2 AND status='active' ORDER BY pinned DESC, created_at ASC, slug ASC",
+              [a.tenant, b.member_id],
+            )
+          ).rows;
       const personaSnapshot: ManifestPersonaSnapshot = {
         display_name: String(profileRow?.display_name ?? `${b.role === 'leader' ? 'Leader' : 'Worker'} · ${String(b.member_id).slice(0, 8)}`),
         bio: String(profileRow?.bio ?? ''),
@@ -237,11 +319,14 @@ export class ExecutionHarness extends CommandHarness {
               ? 'worker_reflection'
               : wid.startsWith(WORKER_FAIL_REFLECT_PREFIX)
                 ? 'worker_failure_reflection'
-                : b.role === 'leader'
-                  ? 'leader_decision'
-                  : 'workitem_execution';
+                : wid.startsWith(WORKER_MERGE_PREFIX)
+                  ? 'worker_merge_absorption'
+                  : b.role === 'leader'
+                    ? 'leader_decision'
+                    : 'workitem_execution';
 
       let dreamDigest: ManifestProjectContext['dream_digest'];
+      let dreamMode: ManifestProjectContext['dream_mode'];
       if (roleIntent === 'team_dream') {
         const lastDreamRow = (
           await c.query(
@@ -251,6 +336,50 @@ export class ExecutionHarness extends CommandHarness {
           )
         ).rows[0];
         dreamDigest = await buildTeamDreamDigest(c, a.tenant, String(b.project_id), String(project.team_id), Number(lastDreamRow?.seq ?? 0));
+        dreamMode = dreamDigest.dream_mode === 'global_org_dream' ? 'global_org_dream' : 'project_dream';
+      }
+
+      let mergeHandover: ManifestProjectContext['merge_handover'];
+      if (roleIntent === 'worker_merge_absorption') {
+        const groupId = wid.slice(WORKER_MERGE_PREFIX.length);
+        const groupRow = (
+          await c.query('SELECT * FROM member_merge_groups WHERE tenant_id=$1 AND id=$2', [a.tenant, groupId])
+        ).rows[0];
+        if (groupRow) {
+          const srcIds = Array.isArray(groupRow.source_member_ids) ? groupRow.source_member_ids.map(String) : [];
+          const srcRows = srcIds.length
+            ? (
+                await c.query(
+                  `SELECT m.id, COALESCE(p.display_name, m.id) AS display_name, COALESCE(p.bio, '') AS bio,
+                          COALESCE(p.specialty_tags, '{}'::text[]) AS specialty_tags, COALESCE(p.rank_level, 1) AS rank_level,
+                          (SELECT count(*)::int FROM member_skills ms WHERE ms.tenant_id=m.tenant_id AND ms.member_id=m.id AND ms.status='active') AS skills_count,
+                          (SELECT count(*)::int FROM member_notes mn WHERE mn.tenant_id=m.tenant_id AND mn.member_id=m.id AND mn.status='active') AS notes_count
+                   FROM members m
+                   LEFT JOIN member_profiles p ON p.tenant_id=m.tenant_id AND p.member_id=m.id
+                   WHERE m.tenant_id=$1 AND m.id=ANY($2::text[])`,
+                  [a.tenant, srcIds],
+                )
+              ).rows
+            : [];
+          const bySrcId = new Map<string, DbRow>(srcRows.map(r => [String(r.id), r]));
+          mergeHandover = {
+            group_id: groupId,
+            target_member_id: String(groupRow.target_member_id),
+            role_expectation: String(groupRow.role_expectation),
+            sources: srcIds
+              .map((sid: string) => bySrcId.get(sid))
+              .filter((r: DbRow | undefined): r is DbRow => Boolean(r))
+              .map((r: DbRow) => ({
+                member_id: String(r.id),
+                display_name: String(r.display_name),
+                rank_tier: rankTier(Number(r.rank_level ?? 1)),
+                bio: String(r.bio ?? ''),
+                specialty_tags: Array.isArray(r.specialty_tags) ? r.specialty_tags.map(String) : [],
+                skills_count: Number(r.skills_count ?? 0),
+                notes_count: Number(r.notes_count ?? 0),
+              })),
+          };
+        }
       }
 
       let teamPersonas: ManifestProjectContext['team_personas'];
@@ -259,7 +388,8 @@ export class ExecutionHarness extends CommandHarness {
       if (roleIntent === 'leader_decision') {
         const teamRows = (
           await c.query(
-            `SELECT m.id, m.role, p.display_name, p.bio, p.is_blank_slate, p.specialty_tags
+            `SELECT m.id, m.role, p.display_name, p.bio, p.is_blank_slate, p.roster_tier,
+                    COALESCE(p.rank_level, 1) AS rank_level, p.specialty_tags
              FROM members m
              LEFT JOIN member_profiles p ON p.tenant_id=m.tenant_id AND p.member_id=m.id
              WHERE m.tenant_id=$1 AND m.team_id=$2 AND m.lifecycle='active'
@@ -271,28 +401,38 @@ export class ExecutionHarness extends CommandHarness {
         const allSkills = memberIds.length
           ? (
               await c.query(
-                "SELECT member_id, slug, name, description, category, use_count FROM member_skills WHERE tenant_id=$1 AND member_id=ANY($2::text[]) AND status='active' ORDER BY use_count DESC, updated_at DESC",
+                "SELECT member_id, slug, name, description, category FROM member_skills WHERE tenant_id=$1 AND member_id=ANY($2::text[]) AND status='active' ORDER BY pinned DESC, updated_at DESC, slug ASC",
                 [a.tenant, memberIds],
               )
             ).rows
           : [];
-        teamPersonas = teamRows.map(r => ({
-          member_id: String(r.id),
-          display_name: String(r.display_name ?? `${r.role === 'leader' ? 'Leader' : 'Worker'} · ${String(r.id).slice(0, 8)}`),
-          role: r.role as 'leader' | 'member',
-          is_blank_slate: Boolean(r.is_blank_slate ?? (r.role === 'member')),
-          bio: String(r.bio ?? ''),
-          specialty_tags: Array.isArray(r.specialty_tags) ? r.specialty_tags.map(String) : [],
-          skills: allSkills
-            .filter(s => String(s.member_id) === String(r.id))
-            .map(s => ({
-              slug: String(s.slug),
-              name: String(s.name),
-              description: String(s.description),
-              category: String(s.category ?? 'general'),
-              use_count: Number(s.use_count ?? 0),
-            })),
-        }));
+        const LEADER_PERSONA_TOP_SKILLS = 6;
+        // STRICT INVARIANT: Pure capability digest ONLY — ZERO use_count, task counts, pass rates, or latencies;
+        // Leader ONLY sees `rank_tier` ("1段"/"2段"), NEVER `rank_level`/`rank_sublevel`.
+        teamPersonas = teamRows.map(r => {
+          const isBlank = Boolean(r.is_blank_slate ?? (r.role === 'member'));
+          const tier = parseRosterTier(r.roster_tier, r.role === 'leader' ? 'core' : isBlank ? 'reserve' : 'core');
+          const isPermanentSpecialist = r.role === 'member' && !isBlank && (tier === 'core' || tier === 'reserve');
+          return {
+            member_id: String(r.id),
+            display_name: String(r.display_name ?? `${r.role === 'leader' ? 'Leader' : 'Worker'} · ${String(r.id).slice(0, 8)}`),
+            role: r.role as 'leader' | 'member',
+            is_blank_slate: isBlank,
+            roster_tier: tier,
+            ...(isPermanentSpecialist ? { rank_tier: rankTier(Number(r.rank_level ?? 1)) } : {}),
+            bio: String(r.bio ?? ''),
+            specialty_tags: Array.isArray(r.specialty_tags) ? r.specialty_tags.map(String) : [],
+            skills: allSkills
+              .filter(s => String(s.member_id) === String(r.id))
+              .slice(0, LEADER_PERSONA_TOP_SKILLS)
+              .map(s => ({
+                slug: String(s.slug),
+                name: String(s.name),
+                description: String(s.description),
+                category: String(s.category ?? 'general'),
+              })),
+          };
+        });
 
         // `direct_worker` needs the workitem → Worker mapping: the Leader must know which item is whose.
         const assignedRows = (
@@ -364,6 +504,63 @@ export class ExecutionHarness extends CommandHarness {
         wid.startsWith(WORKER_REFLECT_PREFIX) || wid.startsWith(WORKER_FAIL_REFLECT_PREFIX)
           ? wid.split(':')[2]
           : undefined;
+      const reflectSourceWorkId =
+        wid.startsWith(WORKER_REFLECT_PREFIX) || wid.startsWith(WORKER_FAIL_REFLECT_PREFIX)
+          ? wid.split(':')[1]
+          : undefined;
+      const reflectSourceWork = reflectSourceWorkId
+        ? project.data.workitems.find(w => w.id === reflectSourceWorkId)
+        : undefined;
+      const effectiveRoleExpectation =
+        assignedWork.meta?.role_expectation?.trim() || reflectSourceWork?.meta?.role_expectation?.trim() || undefined;
+      const memberRosterTier = parseRosterTier(
+        profileRow?.roster_tier,
+        b.role === 'leader' ? 'core' : personaSnapshot.is_blank_slate ? 'reserve' : 'core',
+      );
+
+      const WORKER_NOTES_DIGEST_LIMIT = 50;
+      let workerNotesDigest: ManifestWorkerNoteDigest[] | undefined;
+      let workerNotesTotal: number | undefined;
+      if (b.role === 'member' && ['workitem_execution', 'worker_reflection', 'worker_failure_reflection', 'worker_merge_absorption', 'leader_delivery'].includes(roleIntent)) {
+        const noteOwnerIds = cowParentId ? [String(b.member_id), cowParentId] : [String(b.member_id)];
+        // Fetch all active notes for this member (+ CoW parent if ephemeral fork), deduplicate by topic
+        // preferring own notes, keep the most recent 50, and present in append-only `created_at ASC, id ASC`
+        // order so existing lines never shift bytes and cross-attempt KV-cache prefix hits stay high.
+        const noteRows = (
+          await c.query(
+            `SELECT id, member_id, topic, tags, hit_count, verified_project_ids, created_at, updated_at
+             FROM member_notes
+             WHERE tenant_id=$1 AND member_id=ANY($2::text[]) AND status='active'
+             ORDER BY (member_id=$3) DESC, created_at DESC, id DESC`,
+            [a.tenant, noteOwnerIds, String(b.member_id)],
+          )
+        ).rows;
+        const seenTopics = new Set<string>();
+        const deduped: Array<ManifestWorkerNoteDigest & { _createdMs: number }> = [];
+        for (const nr of noteRows) {
+          const key = String(nr.topic).trim().toLowerCase();
+          if (seenTopics.has(key)) continue;
+          seenTopics.add(key);
+          deduped.push({
+            id: String(nr.id),
+            topic: String(nr.topic),
+            tags: Array.isArray(nr.tags) ? nr.tags.map(String) : [],
+            hit_count: Number(nr.hit_count ?? 0),
+            verified_project_count: Array.isArray(nr.verified_project_ids) ? nr.verified_project_ids.length : 0,
+            updated_at: new Date(String(nr.updated_at)).toISOString(),
+            _createdMs: new Date(String(nr.created_at)).getTime(),
+          });
+        }
+        if (deduped.length > 0) {
+          workerNotesTotal = deduped.length;
+          // Keep the newest WORKER_NOTES_DIGEST_LIMIT notes, then sort strictly oldest->newest (append-only prefix).
+          const recentSlice = deduped
+            .sort((x, y) => y._createdMs - x._createdMs || y.id.localeCompare(x.id))
+            .slice(0, WORKER_NOTES_DIGEST_LIMIT)
+            .sort((x, y) => x._createdMs - y._createdMs || x.id.localeCompare(y.id));
+          workerNotesDigest = recentSlice.map(({ _createdMs: _unused, ...rest }) => rest);
+        }
+      }
 
       let failureTelemetry: ManifestFailureTelemetry | undefined;
       if (roleIntent === 'worker_failure_reflection' && reflectSourceAttempt) {
@@ -374,19 +571,32 @@ export class ExecutionHarness extends CommandHarness {
           await c.query(
             `SELECT kind, payload FROM worker_events
              WHERE tenant_id=$1 AND attempt_id=$2
-               AND kind IN ('budget_exhausted', 'tool.finished', 'message_end', 'agent_settled')
+               AND kind IN ('budget_exhausted', 'tool.finished', 'message_end', 'agent_settled', 'role_contract_unmet')
              ORDER BY local_seq ASC`,
             [a.tenant, reflectSourceAttempt],
           )
         ).rows;
+        const reclaimRow = (
+          await c.query(
+            `SELECT data, created_at FROM project_events
+             WHERE tenant_id=$1 AND project_id=$2 AND kind='execution_lease_reclaimed'
+               AND data->>'attempt_id'=$3
+             ORDER BY seq DESC LIMIT 1`,
+            [a.tenant, b.project_id, reflectSourceAttempt],
+          )
+        ).rows[0];
         let budgetExh: ManifestFailureTelemetry['budget_exhausted'] = null;
         let errMsg: string | null = null;
+        let failureCategory: string | null = null;
+        let leaseReclaimInfo: ManifestFailureTelemetry['lease_reclaim'] = null;
         const recentTools: NonNullable<ManifestFailureTelemetry['recent_tools']> = [];
         for (const ev of srcEvents) {
           const p = (ev.payload ?? {}) as Record<string, unknown>;
           if (ev.kind === 'budget_exhausted') {
+            const lim = String(p.limit ?? 'unknown');
+            failureCategory = `budget_${lim}`;
             budgetExh = {
-              limit: String(p.limit ?? 'unknown'),
+              limit: lim,
               value: Number(p.value ?? 0),
               ...(p.used && typeof p.used === 'object' ? { used: p.used as { turns?: number; tool_calls?: number } } : {}),
             };
@@ -400,6 +610,21 @@ export class ExecutionHarness extends CommandHarness {
             errMsg = '模型响应异常或上游网关超时 (stop_reason=error)';
           }
         }
+        if (reclaimRow?.data) {
+          const rd = reclaimRow.data as { reason?: string; deadline?: string };
+          const reason = String(rd.reason ?? 'lease_expired');
+          const deadlineIso = typeof rd.deadline === 'string' ? rd.deadline : null;
+          const reclaimedAtIso = reclaimRow.created_at ? new Date(String(reclaimRow.created_at)).toISOString() : null;
+          const lagSec =
+            deadlineIso && reclaimedAtIso
+              ? Math.max(0, Math.round((new Date(reclaimedAtIso).getTime() - new Date(deadlineIso).getTime()) / 1000))
+              : null;
+          leaseReclaimInfo = { reason, deadline: deadlineIso, reclaimed_at: reclaimedAtIso, lag_seconds: lagSec };
+          if (!budgetExh && reason === 'lease_expired') {
+            failureCategory = 'infra_lease_expired';
+            errMsg = `基础设施租约过期被回收（reason=lease_expired${lagSec !== null ? `，回收滞后 ${lagSec}s` : ''}，极可能为宿主机休眠、进程中断或心跳断连所致，并非任务策略或上下文预算耗尽）`;
+          }
+        }
         const layerDiff = await this.vfs.diffAttemptLayer(reflectSourceAttempt).catch(() => null);
         const draftFiles = layerDiff
           ? [...layerDiff.added, ...layerDiff.modified]
@@ -411,7 +636,9 @@ export class ExecutionHarness extends CommandHarness {
         failureTelemetry = {
           failed_attempt_id: reflectSourceAttempt,
           failure_phase: String(srcAttempt?.phase ?? 'failed'),
+          ...(failureCategory ? { failure_category: failureCategory } : {}),
           budget_exhausted: budgetExh,
+          ...(leaseReclaimInfo ? { lease_reclaim: leaseReclaimInfo } : {}),
           error_message: errMsg,
           recent_tools: recentTools.slice(-8),
           draft_files: draftFiles,
@@ -454,6 +681,10 @@ export class ExecutionHarness extends CommandHarness {
         ...(leaderDialogue ? { leader_dialogue: leaderDialogue } : {}),
         ...(assignedWork.meta?.description ? { workitem_description: assignedWork.meta.description } : {}),
         ...(assignedWork.meta?.acceptance_criteria ? { acceptance_criteria: assignedWork.meta.acceptance_criteria } : {}),
+        ...(effectiveRoleExpectation ? { role_expectation: effectiveRoleExpectation } : {}),
+        ...(b.role === 'member' ? { member_roster_tier: memberRosterTier } : {}),
+        ...(workerNotesDigest ? { worker_notes_digest: workerNotesDigest } : {}),
+        ...(workerNotesTotal !== undefined ? { worker_notes_total: workerNotesTotal } : {}),
         ...(reflectSourceAttempt ? { reflection_source_attempt_id: reflectSourceAttempt } : {}),
         ...(failureTelemetry ? { failure_telemetry: failureTelemetry } : {}),
         ...(carryAttemptId ? { carry_over_attempt_id: carryAttemptId } : {}),
@@ -471,6 +702,8 @@ export class ExecutionHarness extends CommandHarness {
         ...(teamSharedAssetPaths.length ? { team_shared_assets: teamSharedAssetPaths } : {}),
         ...(activeContracts.length ? { active_contracts: activeContracts } : {}),
         ...(dreamDigest ? { dream_digest: dreamDigest } : {}),
+        ...(dreamMode ? { dream_mode: dreamMode } : {}),
+        ...(mergeHandover ? { merge_handover: mergeHandover } : {}),
       };
 
       sandboxExtras = {
@@ -512,14 +745,20 @@ export class ExecutionHarness extends CommandHarness {
       ...sandboxExtras,
     };
 
-    await c.query('INSERT INTO context_manifests(tenant_id,id,digest,data,actor_id,correlation_id) VALUES($1,$2,$3,$4,$5,$6)', [a.tenant, manifest.id, digest(manifest), manifest, a.actor, a.correlation]);
+    const cleanManifest = sanitizePgJson(manifest);
+    await c.query('INSERT INTO context_manifests(tenant_id,id,digest,data,actor_id,correlation_id) VALUES($1,$2,$3,$4,$5,$6)', [a.tenant, cleanManifest.id, digest(cleanManifest), cleanManifest, a.actor, a.correlation]);
     // Bound Leader session snapshot accumulation: keep thread continuity for normal interactive chat (< 8 turns),
     // but reset snapshot tree on marathon projects (>= 8 generations) so 100+ stale turns never rot planning context.
+    // STRICT INVARIANT (v2.4): Only inherit `prior.snapshot_ref` when `prior.phase === 'succeeded'`
+    // (preserving full context memory on review rework & post-settlement continuation), while `failed`/`cancelled`/
+    // `recovering` retries ALWAYS start a clean session (reusing intact sandbox files + failure reflection summary).
     const resetLeaderSnapshot =
       (String(b.workitem_id) === '__leader_plan__' && Number(prior?.snapshot_generation ?? 0) >= 8) ||
-      String(b.workitem_id) === TEAM_DREAM_WORKITEM_ID;
-    const inheritedSnapshotRef = resetLeaderSnapshot ? null : (prior?.snapshot_ref ?? null);
-    const inheritedSnapshotGen = resetLeaderSnapshot ? 0 : Number(prior?.snapshot_generation ?? 0);
+      String(b.workitem_id) === TEAM_DREAM_WORKITEM_ID ||
+      String(b.workitem_id).startsWith(WORKER_MERGE_PREFIX);
+    const priorSucceeded = String(prior?.phase ?? '') === 'succeeded';
+    const inheritedSnapshotRef = !resetLeaderSnapshot && priorSucceeded ? (prior?.snapshot_ref ?? null) : null;
+    const inheritedSnapshotGen = !resetLeaderSnapshot && priorSucceeded ? Number(prior?.snapshot_generation ?? 0) : 0;
     const result = await c.query("INSERT INTO attempts(tenant_id,id,binding_id,binding_generation,predecessor,epoch,authority_epoch,assigned_by_leader_epoch,phase,context_manifest_ref,recovery_cursor,snapshot_ref,snapshot_generation,actor_id,correlation_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'created',$9,$10,$11,$12,$13,$14) RETURNING *", [a.tenant, attemptId, b.id, b.generation, prior?.id ?? null, epoch, authority.epoch, leaderEpoch, manifest.id, { request_id: requestId, project_id: b.project_id, workitem_id: b.workitem_id }, inheritedSnapshotRef, inheritedSnapshotGen, a.actor, a.correlation]);
     await c.query('INSERT INTO execution_leases(tenant_id,id,attempt_id,capabilities,actor_id,correlation_id) VALUES($1,$2,$3,$4,$5,$6)', [a.tenant, id(), attemptId, JSON.stringify(manifest.tools), a.actor, a.correlation]);
     await appendOutbox(c, a, attemptId, epoch, 'AttemptCreated', { attempt_id: attemptId });
@@ -642,14 +881,16 @@ export class ExecutionHarness extends CommandHarness {
       let wroteNew = false;
       for (const event of events) {
         requireRule(Number.isSafeInteger(event.local_seq) && event.local_seq > 0, 'invalid_event_sequence');
-        const hash = digest(event);
+        const cleanPayload = sanitizePgJson(event.payload);
+        const cleanEvent = cleanPayload === event.payload ? event : { ...event, payload: cleanPayload };
+        const hash = digest(cleanEvent);
         if (event.local_seq <= high) {
           const old = (await c.query('SELECT payload_digest FROM worker_events WHERE tenant_id=$1 AND attempt_id=$2 AND local_seq=$3', [tenant, attempt.id, event.local_seq])).rows[0];
           requireRule(old?.payload_digest === hash, 'event_sequence_conflict');
           continue;
         }
         requireRule(event.local_seq === high + 1, 'event_sequence_gap');
-        await c.query('INSERT INTO worker_events(tenant_id,attempt_id,local_seq,batch_id,payload_digest,kind,payload) VALUES($1,$2,$3,$4,$5,$6,$7)', [tenant, attempt.id, event.local_seq, batchId, hash, event.kind, event.payload]);
+        await c.query('INSERT INTO worker_events(tenant_id,attempt_id,local_seq,batch_id,payload_digest,kind,payload) VALUES($1,$2,$3,$4,$5,$6,$7)', [tenant, attempt.id, event.local_seq, batchId, hash, event.kind, cleanEvent.payload]);
         if (
           [
             'agent_settled',
@@ -658,6 +899,9 @@ export class ExecutionHarness extends CommandHarness {
             'tool.started',
             'tool.finished',
             'skill.managed',
+            'skill.viewed',
+            'note.managed',
+            'roster.managed',
             'deliverable.submitted',
             'delivery.published',
             'failure.reported',
@@ -672,7 +916,7 @@ export class ExecutionHarness extends CommandHarness {
             'team_dream.completed',
           ].includes(event.kind)
         ) {
-          await appendEvent(c, { tenant, actor: worker, correlation: batchId }, String(binding.project_id), event.kind, { attempt_id: attempt.id, ...event.payload });
+          await appendEvent(c, { tenant, actor: worker, correlation: batchId }, String(binding.project_id), event.kind, { attempt_id: attempt.id, ...cleanEvent.payload });
         }
         high = event.local_seq;
         wroteNew = true;
@@ -787,8 +1031,7 @@ export class ExecutionHarness extends CommandHarness {
       let shouldAutoReleaseBinding =
         binding.role === 'leader' ||
         String(binding.workitem_id) === LEADER_DELIVER_WORKITEM_ID ||
-        String(binding.workitem_id).startsWith(WORKER_REFLECT_PREFIX) ||
-        String(binding.workitem_id).startsWith(WORKER_FAIL_REFLECT_PREFIX);
+        isEvolutionSystemWorkitem(String(binding.workitem_id));
       if (!shouldAutoReleaseBinding && binding.role === 'member') {
         const projData = (await c.query('SELECT data FROM project_projections WHERE tenant_id=$1 AND id=$2', [tenant, binding.project_id])).rows[0]?.data as ProjectProjection | undefined;
         const wi = (projData?.workitems ?? []).find(w => w.id === String(binding.workitem_id));

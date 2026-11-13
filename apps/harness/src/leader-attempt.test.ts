@@ -28,9 +28,11 @@ const PLAN = {
  rationale: '先分析后实现',
 };
 
+type LeaderEngineMode = 'plan' | 'fail' | 'reject' | 'keep_empty' | 'explain_empty';
+
 /** Deterministic engine: a leader attempt proposes `PLAN` (or fails), other roles are the fixture. */
 class ScriptedLeaderEngine extends FakePiEngine {
- constructor(readonly mode: 'plan' | 'fail' | 'reject' = 'plan') { super(); }
+ constructor(readonly mode: LeaderEngineMode = 'plan') { super(); }
  override async run(c: EngineContext): Promise<EngineResult> {
   if (c.manifest.role !== 'leader') return super.run(c);
   const plan = this.mode === 'reject' ? { workitems: [], rationale: '空计划' } : PLAN;
@@ -38,6 +40,20 @@ class ScriptedLeaderEngine extends FakePiEngine {
   if (this.mode === 'fail') {
    c.emit({ kind: 'agent_settled', payload: { aborted: false, stop_reason: 'error' } });
    return { tree, aborted: false, stopReason: 'error', evidence: [] };
+  }
+  if (this.mode === 'keep_empty') {
+   const kept = { reason: '误以为已提交计划' };
+   const d = digest(kept);
+   c.emit({ kind: 'leader.plan_kept', payload: { ...kept, digest: d } });
+   c.emit({ kind: 'agent_settled', payload: { aborted: false, stop_reason: 'stop' } });
+   return { tree, aborted: false, stopReason: 'stop', evidence: [`plan_kept:${d}`] };
+  }
+  if (this.mode === 'explain_empty') {
+   const reply = { mode: 'plan_explanation', message: '我已组队开工，分工如下...', questions: [] };
+   const d = digest(reply);
+   c.emit({ kind: 'leader.replied', payload: { ...reply, digest: d } });
+   c.emit({ kind: 'agent_settled', payload: { aborted: false, stop_reason: 'stop' } });
+   return { tree, aborted: false, stopReason: 'stop', evidence: [`leader_reply:${d}`] };
   }
   c.emit({ kind: 'tool.started', payload: { tool_call_id: 'plan-call', tool: 'propose_plan' } });
   c.emit({ kind: 'plan.proposed', payload: { role: 'leader_decision', workitems: plan.workitems, rationale: plan.rationale, digest: digest(plan) } });
@@ -58,7 +74,7 @@ afterEach(async () => { if (!fixture) return; await fixture.app.close().catch(()
 /** Production policy shapes: a protected project, or one that was never configured at all. */
 type ProjectPolicy = 'full_access' | 'request_approval' | 'unconfigured';
 
-async function start(mode: 'plan' | 'fail' | 'reject' = 'plan', options: { decisionOnly?: boolean; policy?: ProjectPolicy } = {}): Promise<Fixture> {
+async function start(mode: LeaderEngineMode = 'plan', options: { decisionOnly?: boolean; policy?: ProjectPolicy } = {}): Promise<Fixture> {
  const db = testDatabase(); await db.migrate();
  const pm = new PmFixture();
  const service = new HarnessService({ db, pm, tools: new ToolFixture(), objects: new MemoryObjectFixture(), leaderPlanner: new FixtureLeaderPlanner(), leaderLaneTtlMs: 120000 });
@@ -353,4 +369,24 @@ test('a failed plan attempt with no new input does not re-plan', async () => {
  const idle = await projection(f);
  expect(idle.plan_revision).toBe(planned.plan_revision);
  expect(idle.workitems.map(item => item.id)).toEqual(planned.workitems.map(item => item.id));
+});
+
+/**
+ * Regression (DRB-EN #69 planning deadlock): when zero live business workitems exist and no plan
+ * was proposed, accepting `keep_current_plan` or an orphan `reply_user(mode="plan_explanation")`
+ * and consuming the mailbox permanently strands the project in `phase=planning, done=0/0, active=0`.
+ * Settlement MUST reject both with `leader_plan_proposal_missing` and leave the mailbox unconsumed
+ * so the Leader is automatically re-awakened after backoff.
+ */
+test.each(['keep_empty', 'explain_empty'] as const)('settleLeaderAttempts rejects %s when zero live business workitems exist and preserves mailbox for retry', async mode => {
+ const f = await start(mode);
+ expect((await f.service.tickLeaderAttempts(OWNER, TENANT)).created).toBe(1);
+ await f.worker.runOnce();
+ expect(await f.service.settleLeaderAttempts(OWNER, TENANT)).toMatchObject([{ outcome: 'rejected', code: 'leader_plan_proposal_missing' }]);
+ expect(await events(f, 'leader_plan_applied')).toHaveLength(0);
+ expect((await events(f, 'leader_plan_failed')).map(entry => entry.code)).toEqual(['leader_plan_proposal_missing']);
+ expect(await lane(f)).toMatchObject({ mailbox_cursor: '0' });
+ // Once backoff expires, the unconsumed mailbox re-awakens the Leader automatically.
+ await f.db.query("UPDATE project_events SET data=data||jsonb_build_object('retry_after',0) WHERE kind='leader_plan_failed'");
+ expect((await f.service.tickLeaderAttempts(OWNER, TENANT)).created).toBe(1);
 });

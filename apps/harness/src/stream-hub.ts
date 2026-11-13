@@ -485,9 +485,11 @@ export async function listProjectAgentSessions(db: Database, tenant: string, pro
           ? 'worker_reflection'
           : rawWid.startsWith('__fail_reflect__:')
             ? 'worker_failure_reflection'
-            : role === 'leader'
-              ? 'leader_decision'
-              : 'workitem_execution');
+            : rawWid.startsWith('__merge__:')
+              ? 'worker_merge_absorption'
+              : role === 'leader'
+                ? 'leader_decision'
+                : 'workitem_execution');
     const aid = String(row.attempt_id);
     if (role === 'leader' && intent === 'leader_decision') {
       leaderDecisionIds.push(aid);
@@ -533,9 +535,11 @@ export async function listProjectAgentSessions(db: Database, tenant: string, pro
           ? 'worker_reflection'
           : rawWorkitemId.startsWith('__fail_reflect__:')
             ? 'worker_failure_reflection'
-            : role === 'leader'
-              ? 'leader_decision'
-              : 'workitem_execution');
+            : rawWorkitemId.startsWith('__merge__:')
+              ? 'worker_merge_absorption'
+              : role === 'leader'
+                ? 'leader_decision'
+                : 'workitem_execution');
 
     const titleBase = workitemTitles.get(cleanWorkitemId) ?? manifest?.workitem?.title ?? cleanWorkitemId;
     let sessionContext: AgentSessionContext;
@@ -656,19 +660,19 @@ export async function listProjectAgentSessions(db: Database, tenant: string, pro
         const status: SessionBusinessStatus = isLive ? 'running' : phase === 'succeeded' ? 'completed' : 'recovering';
         const attemptSkills = skillsByAttempt.get(attemptId) ?? [];
         const outcome = isLive
-          ? '正在提炼可复用 SKILL.md 与工作经验…'
+          ? '正在进行交付后复盘…'
           : attemptSkills.length > 0
-            ? `已沉淀可复用技能：${attemptSkills.map(s => s.slug).join('、')}`
+            ? `整理了经验方法：${attemptSkills.map(s => s.slug).join('、')}`
             : phase === 'succeeded'
-              ? '已完成本任务经验复盘与记忆归档'
-              : '经验提炼后台中断（不影响已验收任务成果）';
-        workitemTitle = `${titleBase}（Skill 自进化提炼）`;
+              ? '已完成交付后复盘'
+              : '交付后复盘后台中断（不影响已验收任务成果）';
+        workitemTitle = `${titleBase}（交付后复盘）`;
         sessionContext = {
           round_index: rIdx,
           total_rounds: reflList.length,
-          category_label: '经验提炼',
+          category_label: '交付后复盘',
           display_title: titleBase,
-          trigger_reason: '任务通过 Leader 验收后，在后台自动复盘并沉淀专长技能',
+          trigger_reason: '任务通过 Leader 验收后，在后台进行交付后复盘',
           outcome_summary: outcome,
           business_status: status,
           review_verdict: null,
@@ -700,6 +704,30 @@ export async function listProjectAgentSessions(db: Database, tenant: string, pro
           workitem_state: wiState,
           workitem_deliverables: wiDeliverables,
           distilled_skills: wiSkills,
+        };
+      } else if (roleIntent === 'worker_merge_absorption') {
+        const status: SessionBusinessStatus = isLive ? 'running' : phase === 'succeeded' ? 'completed' : 'failed';
+        const attemptSkills = skillsByAttempt.get(attemptId) ?? [];
+        workitemTitle = `${titleBase}（合岗交接晋升）`;
+        sessionContext = {
+          round_index: 1,
+          total_rounds: 1,
+          category_label: '合岗交接',
+          display_title: titleBase,
+          trigger_reason: 'Team Dream 规划合岗交接，由留任专才自主阅读同事经验并融合晋升',
+          outcome_summary: isLive
+            ? '正在阅读交接目录中的同事技能与工作笔记并自主融合…'
+            : phase === 'succeeded'
+              ? attemptSkills.length > 0
+                ? `已完成合岗吸收与晋升（更新技能：${attemptSkills.map(s => s.slug).join('、')}）`
+                : '已完成合岗交接与能力晋升'
+              : '合岗交接未完成（已保留源成员，未执行退役）',
+          business_status: status,
+          review_verdict: null,
+          workitem_accepted: phase === 'succeeded',
+          workitem_state: phase,
+          workitem_deliverables: [],
+          distilled_skills: attemptSkills,
         };
       } else {
         const execList = execIdsByWorkitem.get(cleanWorkitemId) ?? [attemptId];

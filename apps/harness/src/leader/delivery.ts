@@ -284,20 +284,12 @@ async function selectDeliveryWorker(
        FROM bindings b
        JOIN members m ON m.tenant_id=b.tenant_id AND m.id=b.member_id
        WHERE b.tenant_id=$1 AND b.project_id=$2 AND b.workitem_id=$3
-       ORDER BY b.generation DESC LIMIT 1`,
+       ORDER BY (b.state <> 'released') DESC, b.created_at DESC, b.generation DESC LIMIT 1`,
       [tenant, projectId, LEADER_DELIVER_WORKITEM_ID],
     )
   ).rows[0];
   if (priorBinding && priorBinding.role === 'member' && priorBinding.lifecycle === 'active') {
-    const busyElsewhere = (
-      await db.query(
-        "SELECT 1 FROM bindings WHERE tenant_id=$1 AND member_id=$2 AND state<>'released' AND NOT (project_id=$3 AND workitem_id=$4) LIMIT 1",
-        [tenant, priorBinding.member_id, projectId, LEADER_DELIVER_WORKITEM_ID],
-      )
-    ).rowCount;
-    if (!busyElsewhere) {
-      return { memberId: String(priorBinding.member_id), role: 'member' };
-    }
+    return { memberId: String(priorBinding.member_id), role: 'member' };
   }
 
   // 2. Select an idle active Worker (`role='member'`) on this team: specialist in delivery/synthesis -> core blank-slate -> any idle member
@@ -331,7 +323,9 @@ async function selectDeliveryWorker(
 
     const idleWorkers = workers.filter(w => !w.busy);
     const pool = idleWorkers.length > 0 ? idleWorkers : workers;
-    const tierRank = (w: DbRow): number => (w.roster_tier === 'ephemeral_fork' ? 1 : 0);
+    const tierRank = (w: DbRow): number =>
+      w.roster_tier === 'ephemeral_fork' ? 2 : w.roster_tier === 'reserve' ? 1 : 0;
+    const isPermanent = (w: DbRow): boolean => w.roster_tier !== 'ephemeral_fork';
 
     const scoredSpecialists = pool
       .filter(w => !w.is_blank_slate)
@@ -349,8 +343,10 @@ async function selectDeliveryWorker(
       return { memberId: String(scoredSpecialists[0].w.id), role: 'member' };
     }
 
-    const freeCoreBlank = pool.find(w => Boolean(w.is_blank_slate) && tierRank(w) === 0);
-    const chosen = freeCoreBlank ?? pool.find(w => tierRank(w) === 0) ?? pool[0]!;
+    const freeReserveBlank = pool.find(w => Boolean(w.is_blank_slate) && w.roster_tier === 'reserve');
+    const freePermanentBlank = freeReserveBlank ?? pool.find(w => Boolean(w.is_blank_slate) && isPermanent(w));
+    const bestPermanent = [...pool].filter(isPermanent).sort((a, b) => tierRank(a) - tierRank(b))[0];
+    const chosen = freePermanentBlank ?? bestPermanent ?? pool[0]!;
     if (!chosen.busy) {
       return { memberId: String(chosen.id), role: 'member' };
     }

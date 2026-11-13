@@ -43,8 +43,8 @@ test('WB-4.2 role→tool matrix comes from the contract role, not from model sel
 test('WB-4.2 prompt injects workitem title, acceptance criteria and dependency status item by item without the raw manifest JSON',()=>{
  const host=buildRoleHost(manifest('leader'),{plan,workitem_details:details,history:['上一轮完成了依赖甲']});
  const prompt=host.systemPrompt;
- expect(prompt.startsWith('# 项目')).toBe(true);
- for(const section of ['# 你的角色','# 当前工作项','# 邮箱','# 历史','# 其他工作项','# 规则'])expect(prompt).toContain(section);
+ expect(prompt.startsWith('# 你的角色')).toBe(true);
+ for(const section of ['# 你的角色','# 规则','# 项目','# 当前工作项','# 邮箱','# 历史','# 其他工作项'])expect(prompt).toContain(section);
  expect(prompt).toContain('- 标题：实现角色宿主');
  expect(prompt).toContain('- 描述：按 WBS-4.2 装配角色宿主');
  for(const item of criteria)expect(prompt).toContain(item);
@@ -103,9 +103,9 @@ test('WB-4.2 host plan validation rejects empty/oversized/cyclic/unknown-depende
 });
 
 test('WB-4.2 budget guard stops turns and tool calls with budget_exhausted',()=>{
- const turns=createBudgetGuard({maxTurns:2,maxToolCalls:4,timeoutMs:1000});turns.beginTurn();turns.beginTurn();
+ const turns=createBudgetGuard({maxTurns:2,maxToolCalls:4,timeoutMs:1000,wallClockMs:60000});turns.beginTurn();turns.beginTurn();
  expect(turns.exhausted).toBeNull();expect(()=>turns.beginTurn()).toThrow('budget_exhausted');expect(turns.exhausted).toEqual({limit:'max_turns',value:2});
- const calls=createBudgetGuard({maxTurns:4,maxToolCalls:1,timeoutMs:1000});calls.beginToolCall();
+ const calls=createBudgetGuard({maxTurns:4,maxToolCalls:1,timeoutMs:1000,wallClockMs:60000});calls.beginToolCall();
  expect(()=>calls.beginToolCall()).toThrow('budget_exhausted');expect(calls.exhausted).toEqual({limit:'max_tool_calls',value:1});expect(calls.used).toEqual({turns:0,tool_calls:2});
 });
 
@@ -200,9 +200,9 @@ test('WB-4.2 over-budget prompt emits context_truncated with dropped counts',asy
  expect(truncated?.payload).toMatchObject({role:'leader_decision',dropped:host.context.dropped,labels:expect.objectContaining({context_truncated:'true'})});
 });
 
-test('sandbox attempts inherit Pi defaults: no turn/tool-call cap, idle window instead of wall clock',()=>{
+test('sandbox attempts inherit Pi defaults: no turn/tool-call cap, idle window plus hard wall-clock guardrail',()=>{
  const host=buildRoleHost(manifest('member',{workspace_mode:'sandbox_v1'}));
- expect(host.budget).toEqual({maxTurns:0,maxToolCalls:0,timeoutMs:600000});
+ expect(host.budget).toEqual({maxTurns:0,maxToolCalls:0,timeoutMs:600000,wallClockMs:2400000});
  expect(host.labels).toMatchObject({max_turns:'unlimited',max_tool_calls:'unlimited',timeout_ms:'600000'});
  const guard=createBudgetGuard(host.budget);
  for(let index=0;index<500;index+=1){guard.beginTurn();guard.beginToolCall();}
@@ -221,11 +221,11 @@ test('prompt budget is model-aware and the estimator counts CJK as tokens, not q
 });
 
 test('WB-4.2 budget defaults follow the role and manifest overrides are bounded',()=>{
- expect(buildRoleHost(manifest('leader')).budget).toEqual({maxTurns:12,maxToolCalls:4,timeoutMs:180000});
- expect(buildRoleHost(manifest('member')).budget).toEqual({maxTurns:8,maxToolCalls:16,timeoutMs:120000});
- expect(buildRoleHost(manifest('leader',{budget:{max_turns:3,max_tool_calls:2,timeout_ms:5000}} as unknown as Partial<ContextManifest>)).budget).toEqual({maxTurns:3,maxToolCalls:2,timeoutMs:5000});
+ expect(buildRoleHost(manifest('leader')).budget).toEqual({maxTurns:12,maxToolCalls:4,timeoutMs:180000,wallClockMs:900000});
+ expect(buildRoleHost(manifest('member')).budget).toEqual({maxTurns:8,maxToolCalls:16,timeoutMs:120000,wallClockMs:2400000});
+ expect(buildRoleHost(manifest('leader',{budget:{max_turns:3,max_tool_calls:2,timeout_ms:5000}} as unknown as Partial<ContextManifest>)).budget).toEqual({maxTurns:3,maxToolCalls:2,timeoutMs:5000,wallClockMs:900000});
  // 0 = 显式不限制（Pi 默认），不是非法值；负数与 NaN 仍然回落到角色默认。
- expect(buildRoleHost(manifest('leader',{budget:{max_turns:0,max_tool_calls:-1,timeout_ms:Number.NaN}} as unknown as Partial<ContextManifest>)).budget).toEqual({maxTurns:0,maxToolCalls:4,timeoutMs:180000});
+ expect(buildRoleHost(manifest('leader',{budget:{max_turns:0,max_tool_calls:-1,timeout_ms:Number.NaN}} as unknown as Partial<ContextManifest>)).budget).toEqual({maxTurns:0,maxToolCalls:4,timeoutMs:180000,wallClockMs:900000});
  expect(buildRoleHost(manifest('leader')).labels).toMatchObject({role:'leader_decision',tools:'propose_plan',max_turns:'12',context_truncated:'false'});
 });
 
@@ -268,9 +268,15 @@ test('validatePlan supports stable id, accepted historical dependencies, and rej
  expect(parallelOverlap.errors.join(',')).toContain('overlapping_parallel_output_paths:w1<->w2:shared/schema.json');
 });
 
-test('sandbox leader_decision can settle cleanly via keep_current_plan without plan_required error',async()=>{
+test('sandbox leader_decision can settle cleanly via keep_current_plan without plan_required error when live workitems exist',async()=>{
  const {result,events}=await drive(
-  manifest('leader',{workspace_mode:'sandbox_v1',role_intent:'leader_decision'}),
+  manifest('leader',{
+   workspace_mode:'sandbox_v1',
+   role_intent:'leader_decision',
+   project_context:{
+    current_workitems:[{id:'w1',title:'既有任务',state:'in_progress',accepted:false,dependencies:[]}],
+   },
+  }),
   scripted(async({listener,call})=>{
    listener({type:'turn_start'} as AgentSessionEvent);
    const res=await call('keep_current_plan',{reason:'当前执行链路正常推进，无需调整计划结构'});
@@ -282,6 +288,64 @@ test('sandbox leader_decision can settle cleanly via keep_current_plan without p
  expect(result.evidence.some(e=>e.startsWith('plan_kept:'))).toBe(true);
  expect(events.some(e=>e.kind==='leader.plan_kept')).toBe(true);
  expect(events.some(e=>e.kind==='role_contract_unmet')).toBe(false);
+});
+
+test('sandbox leader_decision rejects plan_explanation and keep_current_plan when zero live workitems exist, and allows immediate recovery via propose_plan',async()=>{
+ const {result,events}=await drive(
+  manifest('leader',{
+   workspace_mode:'sandbox_v1',
+   role_intent:'leader_decision',
+   project_context:{current_workitems:[]},
+  }),
+  scripted(async({listener,call})=>{
+   listener({type:'turn_start'} as AgentSessionEvent);
+   // 1. Premature `plan_explanation` before any accepted `propose_plan` must be rejected without emitting `leader.replied`.
+   const prematureExplain=await call('reply_user',{mode:'plan_explanation',message:'我已组队开工，分工如下...'});
+   expect(prematureExplain.details).toMatchObject({ok:false,status:'plan_not_submitted'});
+   // 2. `keep_current_plan` on a 0-workitem project must be rejected without emitting `leader.plan_kept`.
+   const emptyKeep=await call('keep_current_plan',{reason:'现有分工保持不变'});
+   expect(emptyKeep.details).toMatchObject({ok:false,status:'no_current_plan_to_keep'});
+   // 3. Recovery in the same turn: call `propose_plan`, then `plan_explanation` succeeds!
+   const planned=await call('propose_plan',validPlan);
+   expect(planned.details).toMatchObject({ok:true});
+   const explainAfterPlan=await call('reply_user',{mode:'plan_explanation',message:'计划已提交，分工如下。'});
+   expect(explainAfterPlan.details).toMatchObject({ok:true});
+   listener({type:'agent_settled',aborted:false});
+  }),
+ );
+ expect(result.stopReason).toBe('stop');
+ expect(events.some(e=>e.kind==='leader.plan_kept')).toBe(false);
+ expect(events.filter(e=>e.kind==='leader.replied')).toHaveLength(1);
+ expect(events.some(e=>e.kind==='plan.proposed')).toBe(true);
+});
+
+test('sandbox leader_decision does NOT synthesize fake leader.replied from wrap-up prose after a failed propose_plan toolCall',async()=>{
+ const {result,events}=await drive(
+  manifest('leader',{
+   workspace_mode:'sandbox_v1',
+   role_intent:'leader_decision',
+   project_context:{current_workitems:[]},
+  }),
+  scripted(async({options,listener})=>{
+   listener({type:'turn_start'} as AgentSessionEvent);
+   options.sessionManager!.appendMessage({
+    role:'assistant',
+    content:[{type:'toolCall',id:'tc-bad-json',name:'propose_plan',arguments:{}}],
+    stopReason:'toolUse',
+    timestamp:Date.now(),
+   } as never);
+   options.sessionManager!.appendMessage({
+    role:'assistant',
+    content:[{type:'text',text:'计划已提交，分工说明已发送给用户。'}],
+    stopReason:'stop',
+    timestamp:Date.now(),
+   } as never);
+   listener({type:'agent_settled',aborted:false});
+  }),
+ );
+ expect(result.stopReason).toBe('error');
+ expect(events.some(e=>e.kind==='leader.replied')).toBe(false);
+ expect(events.some(e=>e.kind==='role_contract_unmet'&&e.payload.reason_code==='plan_required')).toBe(true);
 });
 
 test('publish_project_delivery blocks abridged inline markdown when a full workspace markdown deliverable exists, and publishes report_file verbatim',async()=>{
@@ -322,4 +386,253 @@ test('publish_project_delivery blocks abridged inline markdown when a full works
  const pubEvt=events.find(e=>e.kind==='delivery.published');
  expect(pubEvt?.payload.report_file).toBe('deliverables/final-report.md');
  expect(pubEvt?.payload.report_markdown).toBe(fullReport.trim());
+});
+
+test('Step 1: team_dream host exposes prune_team_skill, expanded turn/tool budgets, and preserves >12k dream_digest without truncation',()=>{
+ const bigCoreSkills = Array.from({length:80},(_,i)=>({slug:`skill-item-${i}`,cat:'research',uses:i%3,desc:`Compact skill description number ${i} for testing digest preservation`}));
+ const dreamDigest = {
+  project_id:'proj-big',
+  team_id:'team-big',
+  ephemeral_forks:[{member_id:'fork-tail-check',parent_member_id:'core-1',occupied:false,delta_skills:[{slug:'delta-new',uses:0}]}],
+  core_members:[{member_id:'core-1',display_name:'Worker 1',active_skill_count:80,skills:bigCoreSkills}],
+ };
+ const host = buildRoleHost(
+  manifest('leader',{
+   workspace_mode:'sandbox_v1',
+   role_intent:'team_dream',
+   project_context:{dream_digest:dreamDigest},
+  }),
+ );
+ expect(host.tools).toContain('prune_team_skill');
+ expect(host.budget.maxTurns).toBeGreaterThanOrEqual(30);
+ expect(host.budget.maxToolCalls).toBeGreaterThanOrEqual(60);
+ expect(host.systemPrompt).toContain('fork-tail-check');
+ expect(host.systemPrompt).toContain('skill-item-79');
+});
+
+test('Org Self-Evolution v2.3: leader_decision renders pure specialist roster + unlimited on-demand blank-slate hiring without leader_lessons or fixed reserve seat caps',()=>{
+ const host = buildRoleHost(
+  manifest('leader',{
+   workspace_mode:'sandbox_v1',
+   role_intent:'leader_decision',
+   project_context:{
+    team_personas:[
+     {
+      member_id:'m-core-1',
+      display_name:'宏微观定量分析师',
+      role:'member',
+      bio:'擅长官方统计口径与时间序列实证。',
+      roster_tier:'core',
+      is_blank_slate:false,
+      specialty_tags:['macro','statistics'],
+      skills:[{slug:'macro-audit',name:'宏观口径核验',description:'提取统计公报精确数值',category:'research'}],
+     },
+     {
+      member_id:'m-core-2',
+      display_name:'医疗政策分析专才',
+      role:'member',
+      bio:'擅长医保支付改革条款对比分析。',
+      roster_tier:'core',
+      is_blank_slate:false,
+      specialty_tags:['healthcare'],
+      skills:[{slug:'med-policy',name:'医保政策解析',description:'拆解支付改革条款',category:'policy'}],
+     },
+     {
+      member_id:'m-res-1',
+      display_name:'白板成员 #1',
+      role:'member',
+      bio:'',
+      roster_tier:'reserve',
+      is_blank_slate:true,
+      specialty_tags:[],
+      skills:[],
+     },
+    ],
+   },
+  }),
+ );
+ expect(host.tools).toContain('inspect_member_dossier');
+ expect(host.systemPrompt).not.toContain('# Leader 管理经验库');
+ expect(host.systemPrompt).not.toContain('管理经验');
+ expect(host.systemPrompt).not.toContain('储备白板');
+ expect(host.systemPrompt).not.toContain('m-res-1');
+ expect(host.systemPrompt).toContain('# 全队能力名片');
+ expect(host.systemPrompt).toContain('core 常驻专才');
+ expect(host.systemPrompt).toContain('按需雇佣任意数量的新白板成员');
+ expect(host.systemPrompt).toContain('不设人数上限');
+ // Axiom 1: ZERO runtime metrics in staffing prompt
+ expect(host.systemPrompt).not.toMatch(/次调用|use_count|一次通过率|中位耗时/);
+});
+
+test('Org Self-Evolution v2.1: execution uses Hermes active skill loading, reflection is zero-pressure & omits skill telemetry and promotion hints',()=>{
+ const personaSnapshot = {
+  member_id:'m-1',
+  display_name:'能源分析专才',
+  bio:'擅长能源统计公报核验',
+  specialty_tags:['energy'],
+  is_blank_slate:false,
+  bounded_memory:'核对量纲',
+  skills_catalog:[{slug:'macro-audit',name:'宏观口径核验',description:'提取统计公报精确数值',category:'research',supporting_file_paths:[]}],
+ };
+ const baseExec = manifest('member',{
+  workspace_mode:'sandbox_v1',
+  role_intent:'workitem_execution',
+  persona_snapshot:personaSnapshot,
+  project_context:{
+   role_expectation:'主攻 IEA 官方年报数据提取，产出精确时间序列与多口径标注',
+   member_roster_tier:'core',
+   worker_notes_digest:[{id:'n-1',topic:'IEA PDF 表头解析',tags:['iea','pdf'],hit_count:2,verified_project_count:1,updated_at:'2026-12-06T00:00:00Z'}],
+  },
+ });
+ const execHost = buildRoleHost({
+  ...baseExec,
+  workitem:{
+   ...baseExec.workitem,
+   id:'w-1',
+   title:'能源转型数据分析',
+   meta:{role_expectation:'主攻 IEA 官方年报数据提取，产出精确时间序列与多口径标注'},
+  },
+ });
+ expect(execHost.tools).toContain('notes_search');
+ expect(execHost.tools).toContain('note_manage');
+ expect(execHost.systemPrompt).toContain('主攻 IEA 官方年报数据提取');
+ expect(execHost.systemPrompt).toContain('IEA PDF 表头解析');
+ // Hermes active-loading guidance in daytime workitem_execution
+ expect(execHost.systemPrompt).toContain('skill_view(name)');
+ // Zero promotion/rank pressure leaked to workers
+ expect(execHost.systemPrompt).not.toMatch(/首秀沉淀|进入见习期|必须沉淀技能|转正/);
+
+ const reflHost = buildRoleHost(
+  manifest('member',{
+   workspace_mode:'sandbox_v1',
+   role_intent:'worker_reflection',
+   persona_snapshot:{ ...personaSnapshot, is_blank_slate: true, bio: '', specialty_tags: [], skills_catalog: [] },
+   project_context:{
+    role_expectation:'主攻 IEA 官方年报数据提取，产出精确时间序列与多口径标注',
+    member_roster_tier:'reserve',
+    worker_notes_digest:[{id:'n-1',topic:'IEA PDF 表头解析',tags:['iea','pdf'],hit_count:2,verified_project_count:1,updated_at:'2026-12-06T00:00:00Z'}],
+    skill_utility_feedback:[
+     {slug:'macro-audit',name:'宏观口径核验',skill_md_chars:4200,use_count:3,observed_attempts:3,first_pass_rate:1},
+    ],
+   },
+  }),
+ );
+ expect(reflHost.tools).toContain('notes_search');
+ expect(reflHost.tools).toContain('note_manage');
+ // Zero skill utility KPI telemetry injected into worker_reflection (even if present on manifest)
+ expect(reflHost.systemPrompt).not.toContain('技能客观效用反馈');
+ expect(reflHost.systemPrompt).not.toContain('一次通过率');
+ expect(reflHost.systemPrompt).not.toContain('中位耗时');
+ // Zero promotion / forced-distillation hints for blank-slate reserve workers
+ expect(reflHost.systemPrompt).not.toMatch(/首秀沉淀|进入见习期|必须沉淀技能|转正|Skill 自进化提炼/);
+ // Spontaneous reflection + Hermes class-level umbrella guidance
+ expect(reflHost.systemPrompt).toContain('类级伞形技能');
+ expect(reflHost.systemPrompt).toContain('直接简短收口结束即可');
+});
+
+test('Org Self-Evolution v2.3: team_dream exposes roster & skill governance tools without leader_lessons, reserve seat quotas, or timing metrics',()=>{
+ const host = buildRoleHost(
+  manifest('leader',{
+   workspace_mode:'sandbox_v1',
+   role_intent:'team_dream',
+   project_context:{
+    dream_digest:{
+     project_id:'proj-v2',
+     team_id:'team-v2',
+     project_health_report:{business_workitem_count:4,active_worker_count:4,rework_count:1},
+    },
+   },
+  }),
+ );
+ expect(host.tools).not.toContain('manage_leader_lessons');
+ expect(host.tools).toContain('manage_team_roster');
+ expect(host.tools).toContain('view_member_notes');
+ expect(host.tools).toContain('inspect_member_dossier');
+ expect(host.systemPrompt).toContain('manage_team_roster');
+ expect(host.systemPrompt).not.toContain('manage_leader_lessons');
+ expect(host.systemPrompt).not.toContain('双环复盘');
+ expect(host.systemPrompt).not.toContain('replenish_reserve');
+ expect(host.systemPrompt).not.toContain('储备白板');
+ expect(host.systemPrompt).not.toMatch(/墙钟耗时|耗时并发|serial_ratio|avg_concurrency/);
+});
+
+test('Org Self-Evolution v2.2: KV-cache prefix layering, 50-item append-only working notes catalog with note_id lookup hint, and removal of artificial red lines', () => {
+ const personaSnapshot = {
+  display_name: '林墨',
+  bio: '擅长定量数据核验与案例分析',
+  specialty_tags: ['quantitative'],
+  is_blank_slate: false,
+  bounded_memory: '先验一手源',
+  skills_catalog: [{ slug: 'primary-audit', name: '一手数据核验', description: '核验官方公报', category: 'research', supporting_file_paths: [] }],
+ };
+ const notes15 = Array.from({ length: 15 }, (_, idx) => ({
+  id: `note-${String(idx + 1).padStart(4, '0')}-abcd`,
+  topic: `案例笔记 #${idx + 1}`,
+  tags: ['case'],
+  hit_count: 0,
+  verified_project_count: 1,
+  updated_at: `2026-12-07T00:${String(idx).padStart(2, '0')}:00Z`,
+ }));
+ const hostA = buildRoleHost(
+  manifest('member', {
+   project_id: 'project-alpha',
+   workspace_mode: 'sandbox_v1',
+   role_intent: 'workitem_execution',
+   persona_snapshot: personaSnapshot,
+   project_context: {
+    worker_notes_digest: notes15,
+    worker_notes_total: 15,
+   },
+  }),
+ );
+ // Static -> Slow -> Dynamic layering
+ const roleIdx = hostA.systemPrompt.indexOf('# 你的角色');
+ const rulesIdx = hostA.systemPrompt.indexOf('# 规则');
+ const personaIdx = hostA.systemPrompt.indexOf('# 你的画像、工作笔记与技能库');
+ const projectIdx = hostA.systemPrompt.indexOf('# 项目');
+ const workitemIdx = hostA.systemPrompt.indexOf('# 当前工作项');
+ expect(roleIdx).toBe(0);
+ expect(rulesIdx).toBeGreaterThan(roleIdx);
+ expect(personaIdx).toBeGreaterThan(rulesIdx);
+ expect(projectIdx).toBeGreaterThan(personaIdx);
+ expect(workitemIdx).toBeGreaterThan(projectIdx);
+
+ // No 12-item clipping: all 15 notes visible + note_id direct fetch hint
+ expect(hostA.systemPrompt).toContain('案例笔记 #15');
+ expect(hostA.systemPrompt).toContain('notes_search({ note_id: "8位ID" })');
+ // Pure subtraction: no 40k-char artificial wall-of-text cap
+ expect(hostA.systemPrompt).not.toContain('4 万字');
+
+ // Cross-project KV-cache stability: changing project_id + appending a 16th note preserves exact byte prefix through note #15!
+ const hostB = buildRoleHost(
+  manifest('member', {
+   project_id: 'project-beta',
+   workspace_mode: 'sandbox_v1',
+   role_intent: 'workitem_execution',
+   persona_snapshot: personaSnapshot,
+   project_context: {
+    worker_notes_digest: [
+     ...notes15,
+     { id: 'note-0016-efgh', topic: '案例笔记 #16', tags: ['case'], hit_count: 0, verified_project_count: 1, updated_at: '2026-12-07T01:00:00Z' },
+    ],
+    worker_notes_total: 62,
+   },
+  }),
+ );
+ // Exact static + persona prefix up to note #15 line matches byte-for-byte across different projects!
+ const anchor = '## 工作笔记目录';
+ expect(hostA.systemPrompt.slice(0, hostA.systemPrompt.indexOf(anchor))).toBe(hostB.systemPrompt.slice(0, hostB.systemPrompt.indexOf(anchor)));
+ // Overflow header displays recent/total count when total > digest length
+ expect(hostB.systemPrompt).toContain('展示最近 16 / 共 62 条');
+
+ // DeepResearch v2 leader directive removes single-chief-editor bias
+ const prevProfile = process.env.HARNESS_RESEARCH_PROFILE;
+ process.env.HARNESS_RESEARCH_PROFILE = 'deep_research_v2';
+ try {
+  const leaderV2 = buildRoleHost(manifest('leader', { workspace_mode: 'sandbox_v1', role_intent: 'leader_decision' }));
+  expect(leaderV2.systemPrompt).not.toContain('末端终局报告工作项建议优先指派擅长长篇统稿');
+ } finally {
+  if (prevProfile === undefined) delete process.env.HARNESS_RESEARCH_PROFILE;
+  else process.env.HARNESS_RESEARCH_PROFILE = prevProfile;
+ }
 });

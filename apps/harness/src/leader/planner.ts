@@ -21,6 +21,7 @@ export interface LeaderPlanWorkItem {
  acceptance_criteria: string[] | string;
  depends_on?: string[];
  estimated_effort?: string | null;
+ role_expectation?: string | null;
  preferred_member_id?: string | null;
  required_skills?: string[];
  assignment_mode?: 'specialist' | 'blank_slate' | 'auto';
@@ -67,6 +68,7 @@ export interface LeaderPlanner {
 
 export interface PlannedWorkItem {
  id: string; title: string; description: string; acceptance_criteria: string[]; depends_on: string[]; estimated_effort: string | null;
+ role_expectation?: string;
  preferred_member_id?: string | null; required_skills?: string[]; assignment_mode?: 'specialist' | 'blank_slate' | 'auto'; output_paths?: string[];
  contract_refs?: string[]; verify_command?: string; is_final_delivery?: boolean;
 }
@@ -141,6 +143,7 @@ export function validateLeaderPlan(input: LeaderPlanInput, proposal: LeaderPlanP
     : [...new Set([...(prior?.dependencies ?? []).filter(dep => known.has(dep)), ...depends])];
   planned.push({
    id: key, title: titles.get(key)!, description: text(item?.description), acceptance_criteria: normalizeAcceptance(item?.acceptance_criteria), depends_on: depends, estimated_effort: text(item?.estimated_effort) || null,
+   ...(text(item?.role_expectation) ? { role_expectation: text(item?.role_expectation).slice(0, 1000) } : {}),
    ...(text(item?.preferred_member_id) ? { preferred_member_id: text(item?.preferred_member_id) } : {}),
    ...(Array.isArray(item?.required_skills) && item.required_skills.length ? { required_skills: item.required_skills.map(s => text(s)).filter(Boolean) } : {}),
    ...(item?.assignment_mode === 'specialist' || item?.assignment_mode === 'blank_slate' || item?.assignment_mode === 'auto' ? { assignment_mode: item.assignment_mode } : {}),
@@ -198,6 +201,7 @@ export function validateLeaderPlan(input: LeaderPlanInput, proposal: LeaderPlanP
  const buildMeta = (p: PlannedWorkItem | undefined): WorkItemProjection['meta'] | undefined => {
   if (!p) return undefined;
   const hasExplicitHints = Boolean(
+   p.role_expectation ||
    p.preferred_member_id ||
    p.required_skills?.length ||
    p.assignment_mode ||
@@ -210,6 +214,7 @@ export function validateLeaderPlan(input: LeaderPlanInput, proposal: LeaderPlanP
   return {
    ...(p.description ? { description: p.description } : {}),
    ...(p.acceptance_criteria.length ? { acceptance_criteria: p.acceptance_criteria } : {}),
+   ...(p.role_expectation ? { role_expectation: p.role_expectation } : {}),
    ...(p.preferred_member_id ? { preferred_member_id: p.preferred_member_id } : {}),
    ...(p.required_skills?.length ? { required_skills: p.required_skills } : {}),
    ...(p.assignment_mode ? { assignment_mode: p.assignment_mode } : {}),

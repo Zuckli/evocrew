@@ -8,7 +8,7 @@ import { DomainError, requireRule } from '@harness/domain';
 const execFileAsync = promisify(execFile);
 
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,120}$/;
-const IGNORED_DIRS = new Set(['.git', 'node_modules', 'controlled-agent', '.pi']);
+const IGNORED_DIRS = new Set(['.git', 'node_modules', 'controlled-agent', '.pi', '.work_tmp']);
 const IGNORED_FILES = new Set(['.DS_Store']);
 
 export interface VfsFileSnapshot {

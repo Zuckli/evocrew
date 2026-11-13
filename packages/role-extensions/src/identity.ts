@@ -14,6 +14,7 @@ export type AgentRoleKey =
   | 'direct_execution'
   | 'worker_reflection'
   | 'worker_failure_reflection'
+  | 'worker_merge_absorption'
   | 'leader_delivery'
   | 'team_dream';
 export type AgentClass = 'pm' | 'leader' | 'worker';
@@ -26,6 +27,7 @@ export const ROLE_CLASS: Readonly<Record<AgentRoleKey, AgentClass>> = {
   direct_execution: 'leader',
   worker_reflection: 'worker',
   worker_failure_reflection: 'worker',
+  worker_merge_absorption: 'worker',
   leader_delivery: 'leader',
   team_dream: 'leader',
 };
@@ -37,6 +39,7 @@ export const ROLE_KEYS: readonly AgentRoleKey[] = [
   'direct_execution',
   'worker_reflection',
   'worker_failure_reflection',
+  'worker_merge_absorption',
   'leader_delivery',
   'team_dream',
 ];

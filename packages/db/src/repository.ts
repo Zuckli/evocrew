@@ -10,15 +10,19 @@ export interface ApprovalRequestInput { id?: string; projectId: string; workitem
 export const memberFrom = (r: DbRow): Member => ({id:String(r.id),teamId:String(r.team_id),role:r.role as Member['role'],parentMemberId:r.parent_member_id as string|null,memoryHead:r.memory_head as string|null});
 export class Repository {
   constructor(readonly db: Database) {}
-  async createTeam(a: Audit, name: string, preset?: { teamId: string; leaderId: string; memberId: string }): Promise<{ teamId: string; leaderId: string; memberId: string }> {
+  async createTeam(a: Audit, name: string, preset?: { teamId?: string; leaderId?: string; memberId?: string; seedDefaultMember?: boolean }): Promise<{ teamId: string; leaderId: string; memberId: string }> {
     return this.db.transaction(async c => {
-      const teamId=preset?.teamId??id(),leaderId=preset?.leaderId??id(),memberId=preset?.memberId??id();
+      const seedDefaultMember = preset?.seedDefaultMember !== false;
+      const teamId=preset?.teamId??id(),leaderId=preset?.leaderId??id(),memberId=seedDefaultMember?(preset?.memberId??id()):'';
       await c.query('INSERT INTO authority(tenant_id,epoch) VALUES($1,$2) ON CONFLICT DO NOTHING',[a.tenant,id()]);
       const inserted=await c.query('INSERT INTO teams(tenant_id,id,leader_id,name,actor_id,correlation_id) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(tenant_id,id) DO NOTHING RETURNING id',[a.tenant,teamId,leaderId,name,a.actor,a.correlation]);
       if(!inserted.rows[0]){const prior=(await c.query('SELECT name FROM teams WHERE tenant_id=$1 AND id=$2',[a.tenant,teamId])).rows[0];requireRule(prior?.name===name,'team_idempotency_conflict');return {teamId,leaderId,memberId};}
-      for(const [key,role] of [[leaderId,'leader'],[memberId,'member']] as const) {
+      const initialMembers: readonly (readonly [string, 'leader' | 'member'])[] = seedDefaultMember
+        ? [[leaderId,'leader'],[memberId,'member']]
+        : [[leaderId,'leader']];
+      for(const [key,role] of initialMembers) {
         await c.query('INSERT INTO members(tenant_id,id,team_id,role,actor_id,correlation_id) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(tenant_id,id) DO NOTHING',[a.tenant,key,teamId,role,a.actor,a.correlation]);
-        await ensureMemberProfileTx(c,a,{memberId:key,role});
+        await ensureMemberProfileTx(c,a,{memberId:key,role,teamId});
       }
       for(const scope of ['*']) await c.query('INSERT INTO policy_projections(tenant_id,scope,mode,version,confirmed,fresh,actor_id,correlation_id) VALUES($1,$2,NULL,1,false,false,$3,$4) ON CONFLICT DO NOTHING',[a.tenant,scope,a.actor,a.correlation]);
       return {teamId,leaderId,memberId};

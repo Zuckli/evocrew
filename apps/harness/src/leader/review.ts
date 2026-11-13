@@ -10,7 +10,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import type { ObjectStore, ProjectWorkspaceVfs } from '@harness/adapters';
-import { appendEvent, id, type Audit, type Database, type DbRow } from '@harness/db';
+import { PersonaStore, appendEvent, id, type Audit, type Database, type DbRow } from '@harness/db';
 import { DomainError, requireRule } from '@harness/domain';
 import type { Actor, CommandInput, ProjectProjection } from '@harness/contracts';
 import { awaitCommandSettled } from './command.js';
@@ -29,6 +29,7 @@ export interface LeaderReviewWorkItem {
   dependencies: string[];
   acceptance_criteria: string[];
   evidence: string[];
+  leader_retry_guidance?: string | null;
 }
 export interface DeliverableVerificationReceipt {
   command?: string;
@@ -39,7 +40,7 @@ export interface DeliverableVerificationReceipt {
 }
 
 export interface LeaderReviewInput {
-  project: { id: string; name: string; plan_digest: string; plan_revision: number };
+  project: { id: string; name: string; description?: string; plan_digest: string; plan_revision: number };
   workitem: LeaderReviewWorkItem;
   attempt: {
     id: string;
@@ -87,20 +88,31 @@ export function deterministicReview(input: LeaderReviewInput): LeaderReview {
   };
 }
 
+export type ReviewThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
+function isDeepResearchV2ReviewProfile(): boolean {
+  return process.env.HARNESS_RESEARCH_PROFILE?.trim().toLowerCase() === 'deep_research_v2';
+}
+
 /**
  * Real LLM-backed Leader reviewer for production Pi mode, with strict JSON validation and fallback.
  */
 export class ModelLeaderReviewer implements LeaderReviewer {
   readonly name = 'pi-model-reviewer';
+  private readonly thinkingLevel: ReviewThinkingLevel;
   constructor(
     private readonly runtime: ModelRuntime,
     private readonly provider: string,
     private readonly modelId: string,
-  ) {}
+    options?: { thinkingLevel?: ReviewThinkingLevel },
+  ) {
+    this.thinkingLevel = options?.thinkingLevel ?? 'off';
+  }
 
   async review(input: LeaderReviewInput): Promise<LeaderReview> {
     if (!input.attempt.evidence.length) return deterministicReview(input);
     const bypassed = input.attempt.verification?.bypassed === true;
+    const deepResearchV2 = isDeepResearchV2ReviewProfile();
     const fallbackOnError = (): LeaderReview =>
       bypassed
         ? {
@@ -125,26 +137,50 @@ export class ModelLeaderReviewer implements LeaderReviewer {
         ].join('\n')
       : '';
 
+    const briefBlock = input.project.description?.trim()
+      ? [
+          '【项目原始需求（逐字核对基准）】',
+          input.project.description.trim(),
+        ].join('\n')
+      : '';
+
+    const isFinalDeliveryReview = Boolean(input.attempt.published_delivery);
     const deliveryBlock = input.attempt.published_delivery
       ? [
-          `【终局面向用户交付报告审查（重点核验完整性与可读性）】`,
+          `【终局面向用户交付报告审查（${deepResearchV2 ? 'DeepResearch v2 全文质量门禁' : '重点核验完整性与可读性'}）】`,
           `- 报告标题：${input.attempt.published_delivery.title}`,
           `- 执行摘要：${input.attempt.published_delivery.summary}`,
           ...(typeof input.attempt.published_delivery.total_chars === 'number'
             ? [`- 发布正文总字符数：${input.attempt.published_delivery.total_chars}`]
             : []),
-          `- 报告正文抽样：\n${input.attempt.published_delivery.report_excerpt}`,
+          `- 报告正文${deepResearchV2 ? '（完整或高覆盖审阅）' : '抽样'}：\n${input.attempt.published_delivery.report_excerpt}`,
           `- 终局审查纪律：该报告直接呈现给终端人类用户！若正文残留内部工程外键代号（如 [F-01][R-03] 悬空标签）、只是简短结论摘要/目录索引而未发布完整终稿全文、或写成内部机检验收账单导致用户看不懂，必须判 rework 并要求通过 publish_project_delivery({ report_file }) 发布完整脱壳正文！`,
+          ...(deepResearchV2
+            ? [
+                '- 【DeepResearch v2 终局严审 5 项硬核门禁】（请逐项对照上方《项目原始需求》核验终稿全文）：',
+                '  1) **逐字结构与表名对齐**：题目要求的所有分节、子问题、指定对比维度与**精确表格标题**是否全部出现且与原题措辞逐字一致（尤其是显式命名的比较表/汇总表）；',
+                '  2) **对比表显式极值与经典优缺点**：凡涉及制度/方案/算法/模型对比表，是否不仅平铺描述，而且明确写出了**横纵向极值与排序结论**（例如哪项总福利最高/福利损失最大、哪项收入最多/最少、哪项最灵活/现实可行性最差等）及学界公认的核心优缺点；',
+                '  3) **主流共识、经典概念树、算法机理与权威资源完备性**：是否漏掉该学科公认的教科书级经典方法/机理/权威数据库/典型实证案例；是否错误自我推翻主流学术或历史共识；关键定量论点是否给出具体数字、年份及必要的多统计口径并列说明；',
+                '  4) **规范 Canonical URL 与行文语言**：资源/数据库/工具表中的官方 URL 是否为规范可访问的正式入口（而非明显失效或未规范化的裸占位符），全文语言是否与原题严格一致且零内部工程代号；',
+                '  5) **防无谓返工纪律**：仅当存在上述 1–4 项中的明确、实质性硬缺口时才判 `rework` 并给出具体可逐条执行的 `required_changes`（明确指出缺哪张表名、缺哪项极值对比、缺哪些经典算法/数据库/案例或 URL 需用 `deep_read(action="resolve_urls")` 校准）；若 1–4 项已全面达标，必须果断 `accept`！',
+              ]
+            : []),
         ].join('\n')
       : '';
 
     const prompt = [
       '你是团队 Leader，请评审下属 Worker 提交的工作项执行结果，只输出一个 JSON 对象：{"decision":"accept"|"rework","reason":"中文理由","required_changes":["如需返工列出具体可操作修改项"]}。不要输出任何额外说明。',
-      '【评审准则】仅当存在实质性硬伤时判 rework：① 缺失核心验收产出、核心子问题漏答或违规跳过 verify_command；② 终局面向用户的交付报告被缩写成简短摘要（未发布完整成果文件）或混入内部台账代号/机检过程账；③ 明显违背用户明确需求或以空洞免责声明代替实质分析。严禁因细枝末节的措辞偏好或后台候选台账未全量引用等非实质问题随意打回！',
+      '【评审准则】仅当存在实质性硬伤时判 rework：① 缺失核心验收产出、核心子问题漏答或违规跳过 verify_command；② 终局面向用户的交付报告被缩写成简短摘要（未发布完整成果文件）、混入内部台账代号/机检过程账，或在 DeepResearch v2 终局门禁中遗漏题目逐字要求的表格标题/对比表显式极值结论/经典核心方法与权威数据库清单/主流共识；③ 明显违背用户明确需求或以空洞免责声明代替实质分析。严禁因细枝末节的措辞偏好或后台候选台账未全量引用等非实质问题随意打回！',
       `当前系统真实日期：${new Date().toISOString().slice(0, 10)}（凡不晚于该日期的公开统计数据与网页均属真实已发生时间，切勿按旧训练截止日误判为“未来数据”！）`,
       `项目：${input.project.name}`,
+      briefBlock,
       `工作项：${input.workitem.title}（已返工次数：${input.attempt.rework_count ?? 0}/${MAX_REVIEW_REWORK_ROUNDS}）`,
       `验收标准：${input.workitem.acceptance_criteria.join('；') || '提交可验证产出'}`,
+      ...(input.workitem.leader_retry_guidance?.trim()
+        ? [
+            `【Leader 故障恢复 / 授权范围调整指引（优先级高于冲突的原验收条款）】${input.workitem.leader_retry_guidance.trim()}`,
+          ]
+        : []),
       `可核验证据：${input.attempt.evidence.join(', ')}`,
       `提交的沙箱产物文件：${(input.attempt.deliverables ?? []).map(d => `${d.path} (${d.bytes}B)`).join(', ') || '（无独立文件）'}`,
       `Worker 完成总结：${input.attempt.summary ?? '（无附加总结）'}`,
@@ -155,11 +191,22 @@ export class ModelLeaderReviewer implements LeaderReviewer {
       .filter(Boolean)
       .join('\n');
 
-    const tryComplete = async (userPrompt: string, maxTokens: number): Promise<LeaderReview | null> => {
+    const useReasoning =
+      model.reasoning === true &&
+      this.thinkingLevel !== 'off' &&
+      (deepResearchV2 || isFinalDeliveryReview);
+    const timeoutMs = deepResearchV2 && isFinalDeliveryReview ? 180_000 : useReasoning ? 120_000 : 60_000;
+    const primaryMaxTokens = useReasoning ? 16384 : 8192;
+
+    const tryComplete = async (userPrompt: string, maxTokens: number, allowReasoning: boolean): Promise<LeaderReview | null> => {
+      const opts: Record<string, unknown> = { maxTokens, signal: AbortSignal.timeout(timeoutMs) };
+      if (allowReasoning && useReasoning) {
+        opts.reasoningEffort = this.thinkingLevel;
+      }
       const res = await this.runtime.complete(
         model,
         { messages: [{ role: 'user', content: userPrompt, timestamp: Date.now() }] },
-        { maxTokens, signal: AbortSignal.timeout(60000) },
+        opts as never,
       );
       const rawText = res.content.filter(c => c.type === 'text').map(c => c.text).join('').trim();
       const jsonMatch = /\{[\s\S]*\}/.exec(rawText);
@@ -170,10 +217,10 @@ export class ModelLeaderReviewer implements LeaderReviewer {
     };
 
     try {
-      const first = await tryComplete(prompt, 8192);
+      const first = await tryComplete(prompt, primaryMaxTokens, true);
       if (first) return first;
-      if (bypassed) {
-        const second = await tryComplete(`${prompt}\n\n请立刻直接输出单行 JSON 判定，不要长篇思考。`, 4096);
+      if (bypassed || (deepResearchV2 && isFinalDeliveryReview)) {
+        const second = await tryComplete(`${prompt}\n\n请立刻直接输出单行 JSON 判定，不要长篇思考。`, 4096, false);
         if (second) return second;
       }
       return fallbackOnError();
@@ -290,6 +337,11 @@ export async function reviewSettledResult(runtime: ReviewRuntime, a: Audit, acto
   const summaries: string[] = [];
   let verificationReceipt: DeliverableVerificationReceipt | undefined;
   let publishedDelivery: { title: string; summary: string; report_excerpt: string; total_chars: number; report_file?: string } | undefined;
+  const deepResearchV2 = isDeepResearchV2ReviewProfile();
+  const reportExcerptLimit = deepResearchV2 ? 90_000 : 4_500;
+  const reportExcerptHead = deepResearchV2 ? 60_000 : 2_800;
+  const reportExcerptTail = deepResearchV2 ? 30_000 : 1_400;
+
   for (const r of delivEvents) {
     if (r.kind === 'delivery.published') {
       const dp = (r.payload ?? {}) as { title?: string; summary?: string; report_markdown?: string; report_file?: string };
@@ -300,9 +352,9 @@ export async function reviewSettledResult(runtime: ReviewRuntime, a: Audit, acto
         total_chars: rawReport.length,
         ...(typeof dp.report_file === 'string' && dp.report_file ? { report_file: dp.report_file } : {}),
         report_excerpt:
-          rawReport.length <= 4500
+          rawReport.length <= reportExcerptLimit
             ? rawReport
-            : `${rawReport.slice(0, 2800)}\n... [省略 ${rawReport.length - 4200} 字符] ...\n${rawReport.slice(-1400)}`,
+            : `${rawReport.slice(0, reportExcerptHead)}\n... [省略 ${rawReport.length - (reportExcerptHead + reportExcerptTail)} 字符] ...\n${rawReport.slice(-reportExcerptTail)}`,
       };
       continue;
     }
@@ -329,35 +381,49 @@ export async function reviewSettledResult(runtime: ReviewRuntime, a: Audit, acto
   const fileExcerpts: { path: string; excerpt: string }[] = [];
   let maxSubmittedMdChars = 0;
   let maxSubmittedMdPath = '';
-  if (project!.workspace_mode === 'sandbox_v1' && runtime.vfs && submittedFiles.length > 0) {
+  let projectBriefText: string | undefined = typeof project!.description === 'string' && project!.description.trim()
+    ? project!.description.trim().slice(0, 16_000)
+    : undefined;
+  if (project!.workspace_mode === 'sandbox_v1' && runtime.vfs) {
     const layerDir = runtime.vfs.layerPath(options.attempt_id);
-    let remainingChars = 6000;
-    for (const f of submittedFiles) {
-      if (/\.(?:md|markdown)$/i.test(f.path)) {
-        try {
-          const fullMd = (await readFile(join(layerDir, ...f.path.split('/')), 'utf8')).trim();
-          if (fullMd.length > maxSubmittedMdChars) {
-            maxSubmittedMdChars = fullMd.length;
-            maxSubmittedMdPath = f.path;
-          }
-        } catch {
-          /* ignore */
-        }
+    if (deepResearchV2) {
+      try {
+        const briefRaw = (await readFile(join(layerDir, 'PROJECT_BRIEF.md'), 'utf8')).trim();
+        if (briefRaw) projectBriefText = briefRaw.slice(0, 16_000);
+      } catch {
+        /* fallback to project.description */
       }
     }
-    for (const f of submittedFiles.slice(0, 6)) {
-      if (remainingChars <= 200) break;
-      try {
-        const raw = await readFile(join(layerDir, ...f.path.split('/')), 'utf8');
-        const cap = Math.min(remainingChars, 1500);
-        const excerpt =
-          raw.length <= cap
-            ? raw
-            : `${raw.slice(0, Math.floor(cap * 0.65))}\n... [省略 ${raw.length - cap} 字符] ...\n${raw.slice(-Math.floor(cap * 0.35))}`;
-        fileExcerpts.push({ path: f.path, excerpt });
-        remainingChars -= excerpt.length;
-      } catch {
-        /* binary or unreadable file skipped cleanly */
+    if (submittedFiles.length > 0) {
+      let remainingChars = deepResearchV2 ? 24_000 : 6_000;
+      const perFileCap = deepResearchV2 ? 8_000 : 1_500;
+      for (const f of submittedFiles) {
+        if (/\.(?:md|markdown)$/i.test(f.path)) {
+          try {
+            const fullMd = (await readFile(join(layerDir, ...f.path.split('/')), 'utf8')).trim();
+            if (fullMd.length > maxSubmittedMdChars) {
+              maxSubmittedMdChars = fullMd.length;
+              maxSubmittedMdPath = f.path;
+            }
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+      for (const f of submittedFiles.slice(0, 6)) {
+        if (remainingChars <= 200) break;
+        try {
+          const raw = await readFile(join(layerDir, ...f.path.split('/')), 'utf8');
+          const cap = Math.min(remainingChars, perFileCap);
+          const excerpt =
+            raw.length <= cap
+              ? raw
+              : `${raw.slice(0, Math.floor(cap * 0.65))}\n... [省略 ${raw.length - cap} 字符] ...\n${raw.slice(-Math.floor(cap * 0.35))}`;
+          fileExcerpts.push({ path: f.path, excerpt });
+          remainingChars -= excerpt.length;
+        } catch {
+          /* binary or unreadable file skipped cleanly */
+        }
       }
     }
   }
@@ -399,7 +465,13 @@ export async function reviewSettledResult(runtime: ReviewRuntime, a: Audit, acto
           }
       : normalizeReview(
           await options.reviewer.review({
-            project: { id: options.project_id, name: project!.name, plan_digest: project!.plan_digest, plan_revision: project!.plan_revision },
+            project: {
+              id: options.project_id,
+              name: project!.name,
+              ...(projectBriefText ? { description: projectBriefText } : {}),
+              plan_digest: project!.plan_digest,
+              plan_revision: project!.plan_revision,
+            },
             workitem: {
               id: workitem!.id,
               title: workitem!.title,
@@ -408,6 +480,7 @@ export async function reviewSettledResult(runtime: ReviewRuntime, a: Audit, acto
               dependencies: [...workitem!.dependencies],
               acceptance_criteria: criteria,
               evidence: [...workitem!.evidence],
+              ...(workitem!.meta?.leader_retry_guidance ? { leader_retry_guidance: workitem!.meta.leader_retry_guidance } : {}),
             },
             attempt: {
               id: options.attempt_id,
@@ -607,6 +680,58 @@ export async function reviewSettledResult(runtime: ReviewRuntime, a: Audit, acto
       command_id: commandId,
     });
   });
+
+  // v2.5 post-acceptance persona evolution hooks (best-effort, idempotent, never blocks review result):
+  // 1) Auto-promote a `reserve` specialist back to `core` once their work is accepted.
+  // 2) Award clean-project milestone tier promotion (+1 full tier / +3 rank levels per K=3 clean projects).
+  if (review.decision === 'accept' && String(attempt.member_id ?? '')) {
+    try {
+      const projMeta = (
+        await runtime.db.query('SELECT team_id FROM project_projections WHERE tenant_id=$1 AND id=$2', [a.tenant, options.project_id])
+      ).rows[0];
+      if (projMeta?.team_id) {
+        const teamId = String(projMeta.team_id);
+        const memberId = String(attempt.member_id);
+        const personas = new PersonaStore(runtime.db);
+        const reservePromoted = await personas.promoteReserveSpecialistOnWorkAccepted(a, {
+          teamId,
+          memberId,
+          projectId: options.project_id,
+          attemptId: options.attempt_id,
+        });
+        if (reservePromoted) {
+          await runtime.db.transaction(c =>
+            appendEvent(c, a, options.project_id, 'member_promoted_to_core', {
+              member_id: memberId,
+              work_item_id: options.workitem_id,
+              attempt_id: options.attempt_id,
+              reason: 'reserve_specialist_work_accepted',
+            }),
+          );
+        }
+        const milestone = await personas.maybeAwardCleanProjectTierPromotion(a, {
+          teamId,
+          memberId,
+          projectId: options.project_id,
+        });
+        if (milestone.promoted) {
+          await runtime.db.transaction(c =>
+            appendEvent(c, a, options.project_id, 'member_rank_milestone_promoted', {
+              member_id: memberId,
+              work_item_id: options.workitem_id,
+              attempt_id: options.attempt_id,
+              clean_project_count: milestone.clean_projects,
+              previous_rank_level: milestone.rank_before,
+              new_rank_level: milestone.rank_after,
+              tiers_awarded: milestone.tiers_delta,
+            }),
+          );
+        }
+      }
+    } catch {
+      // Never fail an accepted review due to auxiliary persona progression hooks.
+    }
+  }
   return {
     workitem_id: options.workitem_id,
     attempt_id: options.attempt_id,

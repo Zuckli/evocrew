@@ -25,13 +25,17 @@ export const LEADER_DELIVER_WORKITEM_ID = '__leader_deliver__';
 export const TEAM_DREAM_WORKITEM_ID = '__team_dream__';
 export const WORKER_REFLECT_PREFIX = '__reflect__:';
 export const WORKER_FAIL_REFLECT_PREFIX = '__fail_reflect__:';
+export const WORKER_MERGE_PREFIX = '__merge__:';
 export const isLeaderPlanWorkitem = (workitemId: string): boolean => workitemId === LEADER_PLAN_WORKITEM_ID;
+export const isEvolutionSystemWorkitem = (workitemId: string): boolean =>
+  workitemId.startsWith(WORKER_REFLECT_PREFIX) ||
+  workitemId.startsWith(WORKER_FAIL_REFLECT_PREFIX) ||
+  workitemId.startsWith(WORKER_MERGE_PREFIX);
 export const isReservedSystemWorkitem = (workitemId: string): boolean =>
   workitemId === LEADER_PLAN_WORKITEM_ID ||
   workitemId === LEADER_DELIVER_WORKITEM_ID ||
   workitemId === TEAM_DREAM_WORKITEM_ID ||
-  workitemId.startsWith(WORKER_REFLECT_PREFIX) ||
-  workitemId.startsWith(WORKER_FAIL_REFLECT_PREFIX);
+  isEvolutionSystemWorkitem(workitemId);
 
 /**
  * Command kinds a user issues directly; a leader-initiated RevisePlan is not one of them.

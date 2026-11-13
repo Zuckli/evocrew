@@ -247,9 +247,9 @@ test('Full Plane E2E Closure: Manual Intake -> Attachment VFS -> Leader Plan + b
   expect(intake1.auto_created_team).toBe(true);
   expect(intake1.awaiting_context).toBe(true);
 
-  // Team initially has 1 Leader + 3 Blank-Slate Workers
+  // Team initially has 1 fixed Leader + 0 pre-seeded blank-slate workers (fresh blank-slate workers are hired purely on demand)
   const initialTeamPersonas = await personas.listTeamPersonas('lab-tenant', intake1.team_id);
-  expect(initialTeamPersonas.filter(p => p.role === 'member' && p.is_blank_slate)).toHaveLength(3);
+  expect(initialTeamPersonas.filter(p => p.role === 'member')).toHaveLength(0);
 
   // Upload verified initial attachment and call context-ready
   await registerVerifiedBytesAsProjectAsset(

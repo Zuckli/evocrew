@@ -5,7 +5,7 @@ import type { Actor } from '@harness/contracts';
 import { createHarnessFixture } from './testing.js';
 import { HarnessService } from './gateway.js';
 import { FixtureLeaderPlanner } from './leader/fixture-planner.js';
-import { deterministicReview, reapplyLostAcceptances, reviewSettledResult, type LeaderReview, type LeaderReviewer } from './leader/review.js';
+import { deterministicReview, ModelLeaderReviewer, reapplyLostAcceptances, reviewSettledResult, type LeaderReview, type LeaderReviewer } from './leader/review.js';
 import { applyLeaderPlan } from './leader/apply-plan.js';
 import { buildLeaderPlanInput } from './leader/activation-attempt.js';
 import type { LeaderPlanProposal } from './leader/planner.js';
@@ -245,4 +245,74 @@ test('review accept rewrites no plan and does not wake a new plan revision', asy
  expect(after).toBe(beforeRevision);
  // The accepted batch carries no new intent: the acceptance is bookkeeping, not a planning request.
  expect((await f!.db.query("SELECT payload->>'kind' AS kind FROM mailbox WHERE tenant_id=$1 AND project_id=$2 AND kind='UserCommandAccepted' AND state<>'resolved'", [f!.actor.tenant, f!.projectId])).rows).toContainEqual({ kind: 'RecordResult' });
+});
+
+test('ModelLeaderReviewer passes reasoningEffort, original project brief, and deep_research_v2 full-report checklist', async () => {
+ const prevProfile = process.env.HARNESS_RESEARCH_PROFILE;
+ process.env.HARNESS_RESEARCH_PROFILE = 'deep_research_v2';
+ try {
+  let capturedPrompt = '';
+  let capturedOpts: Record<string, unknown> = {};
+  const fakeRuntime = {
+   getModel: (provider: string, id: string) =>
+    provider === 'litellm' && id === 'kimi-k3.1-pro' ? { provider, id, reasoning: true } : undefined,
+   complete: async (_model: unknown, ctx: { messages: Array<{ content: string }> }, opts: Record<string, unknown>) => {
+    capturedPrompt = ctx.messages[0]?.content ?? '';
+    capturedOpts = opts;
+    return {
+     content: [
+      {
+       type: 'text',
+       text: JSON.stringify({
+        decision: 'rework',
+        reason: '表格标题未按原题逐字命名且缺少显式极值结论',
+        required_changes: ['使用题目要求的准确表名并补齐总福利最高/收入最少等横向极值判断'],
+       }),
+      },
+     ],
+    };
+   },
+  };
+  const reviewer = new ModelLeaderReviewer(fakeRuntime as never, 'litellm', 'kimi-k3.1-pro', { thinkingLevel: 'max' });
+  const verdict = await reviewer.review({
+   project: {
+    id: 'p-drb2',
+    name: 'DRB2-ZH idx-1',
+    description: '请必须包含表格《不同房地产税收制度的优缺点比较（土地公有制下）》并比较社会总福利。',
+    plan_digest: 'sha256:1',
+    plan_revision: 1,
+   },
+   workitem: {
+    id: 'w-final',
+    title: '终局研究报告',
+    revision: 1,
+    state: 'in_progress',
+    dependencies: [],
+    acceptance_criteria: ['发布完整研究报告'],
+    evidence: ['delivery:del-1'],
+   },
+   attempt: {
+    id: 'att-1',
+    phase: 'succeeded',
+    work_revision: 1,
+    evidence: ['delivery:del-1'],
+    published_delivery: {
+     title: '中国土地财政研究报告',
+     summary: '完整报告',
+     total_chars: 28000,
+     report_excerpt: '# 正文\n测试完整全文。',
+    },
+   },
+  });
+
+  expect(verdict.decision).toBe('rework');
+  expect(capturedOpts.reasoningEffort).toBe('max');
+  expect(capturedPrompt).toContain('项目原始需求（逐字核对基准）');
+  expect(capturedPrompt).toContain('不同房地产税收制度的优缺点比较（土地公有制下）');
+  expect(capturedPrompt).toContain('DeepResearch v2 终局严审 5 项硬核门禁');
+  expect(capturedPrompt).toContain('Canonical URL');
+ } finally {
+  if (prevProfile === undefined) delete process.env.HARNESS_RESEARCH_PROFILE;
+  else process.env.HARNESS_RESEARCH_PROFILE = prevProfile;
+ }
 });

@@ -20,6 +20,15 @@ export interface TeamDreamSessionBridge {
     file_content?: string;
     reason: string;
   }) => Promise<unknown>;
+  pruneSkill: (input: {
+    member_id: string;
+    action: 'archive' | 'merge';
+    slug: string;
+    merge_into_slug?: string;
+    merged_content?: string;
+    supporting_files?: Record<string, string>;
+    reason: string;
+  }) => Promise<unknown>;
   consolidateFork: (input: {
     fork_member_id: string;
     decision: 'merge_and_retire' | 'promote';
@@ -30,6 +39,68 @@ export interface TeamDreamSessionBridge {
     promoted_bio?: string;
     reason: string;
   }) => Promise<unknown>;
+  manageTeamRoster?: (
+    input:
+      | {
+          action: 'plan_merge_handover';
+          target_member_id: string;
+          source_member_ids: string[];
+          role_expectation: string;
+          reason: string;
+        }
+      | {
+          action: 'merge_and_retire';
+          member_id: string;
+          target_member_id: string;
+          reason: string;
+        }
+      | {
+          action: 'move_to_reserve';
+          member_id: string;
+          reason: string;
+        }
+      | {
+          action: 'promote_to_core';
+          member_id: string;
+          reason: string;
+        },
+  ) => Promise<unknown>;
+  viewMemberNotes?: (input: { member_id: string }) => Promise<unknown>;
+}
+
+export interface MergeHandoverBundleData {
+  readonly group_id: string;
+  readonly team_id: string;
+  readonly project_id: string;
+  readonly target_member_id: string;
+  readonly target_display_name: string;
+  readonly role_expectation: string;
+  readonly sources: readonly {
+    readonly member_id: string;
+    readonly display_name: string;
+    readonly rank_tier: number;
+    readonly rank_tier_label: string;
+    readonly bio: string;
+    readonly specialty_tags: readonly string[];
+    readonly recent_projects: readonly { readonly project_id: string; readonly workitem_title: string; readonly role_expectation: string | null }[];
+    readonly skills: readonly {
+      readonly slug: string;
+      readonly name: string;
+      readonly description: string;
+      readonly category: string;
+      readonly tags: readonly string[];
+      readonly skill_md: string;
+      readonly supporting_files: Record<string, string>;
+    }[];
+    readonly notes: readonly {
+      readonly id: string;
+      readonly topic: string;
+      readonly content: string;
+      readonly tags: readonly string[];
+      readonly hit_count: number;
+      readonly verified_project_ids: readonly string[];
+    }[];
+  }[];
 }
 
 export interface EngineContext {
@@ -41,6 +112,8 @@ export interface EngineContext {
   personaBridge?: HermesPersonaSessionBridge;
   dreamBridge?: TeamDreamSessionBridge;
   inspectTeamProfiles?: () => Promise<unknown>;
+  inspectMemberDossier?: (memberId: string) => Promise<unknown>;
+  fetchMergeHandoverBundle?: () => Promise<MergeHandoverBundleData>;
   onSteerReady?: (steer: (message: string, sourceKind?: 'direct_worker' | 'team_broadcast') => Promise<void>) => void;
 }
 export interface EngineResult { tree: SessionTree; aborted: boolean; stopReason: 'stop' | 'error' | 'aborted'; evidence: string[] }
@@ -101,7 +174,7 @@ export class FakePiEngine implements PiEngine {
           const action: 'retry_same_worker' | 'reassign_worker' | 'pause_for_human' =
             retryCount >= maxRetries
               ? 'pause_for_human'
-              : report.recommended_action === 'reassign_worker' && otherWorker
+              : report.recommended_action === 'reassign_worker'
                 ? 'reassign_worker'
                 : 'retry_same_worker';
           const decPayload = {
@@ -122,7 +195,6 @@ export class FakePiEngine implements PiEngine {
           const inputFiles = c.manifest.project_context?.input_files ?? [];
           const workers = (c.manifest.project_context?.team_personas ?? []).filter(p => p.role === 'member');
           const specialist = workers.find(w => !w.is_blank_slate);
-          const blank = workers.find(w => w.is_blank_slate);
           const plan = {
             workitems: [
               {
@@ -130,7 +202,7 @@ export class FakePiEngine implements PiEngine {
                 description: `检视项目描述与 ${inputFiles.length} 个输入文件，输出结构化需求与数据核验清单。`,
                 acceptance_criteria: ['输出结构化核验报告 markdown 文件'],
                 depends_on: [] as string[],
-                ...(specialist ? { preferred_member_id: specialist.member_id, assignment_mode: 'specialist' as const } : blank ? { preferred_member_id: blank.member_id, assignment_mode: 'blank_slate' as const } : {}),
+                ...(specialist ? { preferred_member_id: specialist.member_id, assignment_mode: 'specialist' as const } : { assignment_mode: 'blank_slate' as const }),
               },
               {
                 title: '生成核心方案与交付产物',
@@ -268,6 +340,34 @@ export class FakePiEngine implements PiEngine {
         const doneDigest = digest(donePayload);
         c.emit({ kind: 'team_dream.completed', payload: { ...donePayload, digest: doneDigest } });
         evidence.push(`team_dream:${doneDigest}`);
+      } else if (intent === 'worker_merge_absorption') {
+        c.emit({ kind: 'assistant.text_delta', payload: { delta: '正在阅读交接目录中的同事技能与笔记并自主吸收融合…' } });
+        if (c.fetchMergeHandoverBundle && c.personaBridge) {
+          const bundle = await c.fetchMergeHandoverBundle();
+          const firstSource = bundle.sources[0];
+          const firstSkill = firstSource?.skills[0];
+          if (firstSkill) {
+            await c.personaBridge.manageSkill(identity, {
+              action: 'create',
+              name: `absorbed-${firstSkill.slug}`.slice(0, 56),
+              description: firstSkill.description.slice(0, 140),
+              category: firstSkill.category || 'general',
+              content: firstSkill.skill_md,
+            });
+          }
+          const firstNote = firstSource?.notes[0];
+          if (firstNote && c.personaBridge.manageNote) {
+            await c.personaBridge.manageNote(identity, {
+              action: 'add',
+              topic: firstNote.topic,
+              content: firstNote.content,
+              tags: [...firstNote.tags],
+            });
+          }
+          await c.personaBridge.updatePersonaSummary(identity, {
+            bio: `${bundle.role_expectation.slice(0, 180)}`,
+          });
+        }
       } else {
         // Sandbox workitem_execution
         c.emit({ kind: 'assistant.text_delta', payload: { delta: `正在沙箱中执行工作项「${c.manifest.workitem.title}」…` } });

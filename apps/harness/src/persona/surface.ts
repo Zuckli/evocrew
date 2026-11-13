@@ -6,6 +6,8 @@ import {
   PersonaStore,
   type Audit,
   type Database,
+  type ManageTeamRosterInput,
+  type NoteManageInput,
   type PlaybookManageOperation,
   type SkillManageInput,
   type TeamAssetOperation,
@@ -20,7 +22,7 @@ const skillManageSchema = z.discriminatedUnion('action', [
     action: z.literal('create'),
     name: z.string().min(1).max(160),
     slug: z.string().min(1).max(64).optional(),
-    description: z.string().min(1).max(80).optional(),
+    description: z.string().min(1).max(200).optional(),
     category: z.string().min(1).max(80).optional(),
     tags: z.array(z.string().min(1).max(60)).max(20).optional(),
     content: z.string().min(1).max(64000),
@@ -71,6 +73,62 @@ const teamAssetOpSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('remove_file'), file_path: z.string().min(1).max(160) }),
 ]);
 
+const noteManageSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('add'),
+    topic: z.string().min(1).max(160),
+    content: z.string().min(1).max(8000),
+    tags: z.array(z.string().min(1).max(60)).max(12).optional(),
+  }),
+  z.object({
+    action: z.literal('update'),
+    note_id: string,
+    topic: z.string().min(1).max(160).optional(),
+    content: z.string().min(1).max(8000).optional(),
+    append_content: z.string().min(1).max(8000).optional(),
+    tags: z.array(z.string().min(1).max(60)).max(12).optional(),
+  }),
+  z.object({ action: z.literal('archive'), note_id: string }),
+  z.object({ action: z.literal('delete'), note_id: string }),
+  z.object({ action: z.literal('mark_verified'), note_id: string, project_id: string.optional() }),
+  z.object({
+    action: z.literal('promote'),
+    note_id: string,
+    slug: z.string().min(1).max(64).optional(),
+    name: z.string().min(1).max(160),
+    description: z.string().min(1).max(200).optional(),
+    category: z.string().min(1).max(80).optional(),
+    tags: z.array(z.string().min(1).max(60)).max(20).optional(),
+    content: z.string().min(1).max(64000),
+  }),
+]);
+
+const manageRosterSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('plan_merge_handover'),
+    target_member_id: string,
+    source_member_ids: z.array(string).min(1).max(10),
+    role_expectation: z.string().trim().min(1).max(2000),
+    reason: z.string().trim().min(1).max(1000),
+  }),
+  z.object({
+    action: z.literal('merge_and_retire'),
+    member_id: string,
+    target_member_id: string,
+    reason: z.string().min(1).max(1000),
+  }),
+  z.object({
+    action: z.literal('move_to_reserve'),
+    member_id: string,
+    reason: z.string().trim().min(1).max(1000),
+  }),
+  z.object({
+    action: z.literal('promote_to_core'),
+    member_id: string,
+    reason: z.string().trim().min(1).max(1000),
+  }),
+]);
+
 function replyError(reply: FastifyReply, error: unknown): FastifyReply {
   if (error instanceof ZodError) {
     return reply.code(400).send({ error: 'invalid_request', issues: error.issues.map(i => ({ path: i.path, message: i.message })) });
@@ -113,9 +171,15 @@ export function registerLeasePersonaRoutes(
       const { id: leaseId } = leaseParams.parse(request.params);
       const body = z.object({ claim_generation: int, name: z.string().min(1).max(160), file_path: z.string().min(1).max(160).optional() }).strict().parse(request.body);
       const owned = await service.db.transaction(c => service.ownedLease(c, worker.tenant, worker.id, leaseId, body.claim_generation));
+      const rawWorkitemId = String(owned.binding.workitem_id);
+      const isBusinessExecution =
+        !rawWorkitemId.startsWith('__reflect__:') &&
+        !rawWorkitemId.startsWith('__fail_reflect__:') &&
+        !rawWorkitemId.startsWith('__merge__:') &&
+        rawWorkitemId !== '__team_dream__';
       return await personas.viewSkill(worker.tenant, String(owned.binding.member_id), body.name, {
         ...(body.file_path !== undefined ? { filePath: body.file_path } : {}),
-        recordUse: true,
+        recordUse: isBusinessExecution,
       });
     } catch (error) {
       return replyError(reply, error);
@@ -126,17 +190,26 @@ export function registerLeasePersonaRoutes(
     try {
       const worker = resolveWorker(request);
       const { id: leaseId } = leaseParams.parse(request.params);
-      const body = z.object({ claim_generation: int, op: skillManageSchema }).strict().parse(request.body);
+      const body = z
+        .union([
+          z.object({ claim_generation: int, op: skillManageSchema }).strict(),
+          z.object({ claim_generation: int, operations: z.array(skillManageSchema).min(1).max(20) }).strict(),
+        ])
+        .parse(request.body);
       const owned = await service.db.transaction(c => service.ownedLease(c, worker.tenant, worker.id, leaseId, body.claim_generation));
       const rawWorkitemId = String(owned.binding.workitem_id);
       const cleanWorkitemId = rawWorkitemId.startsWith('__reflect__:') ? rawWorkitemId.split(':')[1] ?? rawWorkitemId : rawWorkitemId;
       const auditCtx: Audit = { tenant: worker.tenant, actor: String(owned.binding.member_id), correlation: String(owned.attempt.id) };
-      return await personas.manageSkill(auditCtx, String(owned.binding.member_id), body.op as SkillManageInput, {
+      const provenance = {
         projectId: String(owned.binding.project_id),
         workitemId: cleanWorkitemId,
         attemptId: String(owned.attempt.id),
         byAdmin: false,
-      });
+      };
+      if ('operations' in body) {
+        return await personas.manageSkillBatch(auditCtx, String(owned.binding.member_id), body.operations as SkillManageInput[], provenance);
+      }
+      return await personas.manageSkill(auditCtx, String(owned.binding.member_id), body.op as SkillManageInput, provenance);
     } catch (error) {
       return replyError(reply, error);
     }
@@ -169,10 +242,15 @@ export function registerLeasePersonaRoutes(
         .parse(request.body);
       const owned = await service.db.transaction(c => service.ownedLease(c, worker.tenant, worker.id, leaseId, body.claim_generation));
       const auditCtx: Audit = { tenant: worker.tenant, actor: String(owned.binding.member_id), correlation: String(owned.attempt.id) };
-      const updated = await personas.updateProfile(auditCtx, String(owned.binding.member_id), {
-        ...(body.bio !== undefined ? { bio: body.bio } : {}),
-        ...(body.specialty_tags !== undefined ? { specialty_tags: body.specialty_tags } : {}),
-      });
+      const updated = await personas.updateProfile(
+        auditCtx,
+        String(owned.binding.member_id),
+        {
+          ...(body.bio !== undefined ? { bio: body.bio } : {}),
+          ...(body.specialty_tags !== undefined ? { specialty_tags: body.specialty_tags } : {}),
+        },
+        { requireActiveSkillForIdentity: true },
+      );
       return {
         display_name: updated.display_name,
         bio: updated.bio,
@@ -195,7 +273,33 @@ export function registerLeasePersonaRoutes(
       ).rows[0];
       if (!proj) throw new DomainError('project_not_found');
       const items = await personas.listTeamPersonas(worker.tenant, String(proj.team_id));
-      return { items };
+      // Pure capability roster for planning-time staffing (strips runtime telemetry and omits unspecialized blank-slate rows so Leader never perceives a fixed blank-slate seat cap).
+      const pureItems = items
+        .filter(m => m.lifecycle === 'active' && (m.role === 'leader' || !m.is_blank_slate))
+        .map(m => ({
+          member_id: m.member_id,
+          display_name: m.display_name,
+          role: m.role,
+          roster_tier: m.roster_tier,
+          is_blank_slate: m.is_blank_slate,
+          bio: m.bio,
+          specialty_tags: m.specialty_tags,
+          skills: m.skills
+            .filter(s => s.status === 'active')
+            .map(s => ({
+              slug: s.slug,
+              name: s.name,
+              description: s.description,
+              category: s.category,
+              tags: s.tags,
+              supporting_file_paths: s.supporting_file_paths,
+            })),
+        }));
+      return {
+        items: pureItems,
+        blank_slate_hiring: 'unlimited_on_demand',
+        note: '如需新白板成员，直接为工作项设置 assignment_mode="blank_slate" 并留空 preferred_member_id，宿主会按需为每个工作项自动雇佣一名独立新成员，不设人数上限。',
+      };
     } catch (error) {
       return replyError(reply, error);
     }
@@ -303,6 +407,43 @@ export function registerLeasePersonaRoutes(
     }
   });
 
+  app.post('/internal/leases/:id/dream/prune-skill', async (request, reply) => {
+    try {
+      const worker = resolveWorker(request);
+      const { id: leaseId } = leaseParams.parse(request.params);
+      const body = z
+        .object({
+          claim_generation: int,
+          member_id: string,
+          action: z.enum(['archive', 'merge']),
+          slug: z.string().min(1).max(160),
+          merge_into_slug: z.string().min(1).max(160).optional(),
+          merged_content: z.string().min(1).max(64000).optional(),
+          supporting_files: z.record(z.string(), z.string().max(64000)).optional(),
+          reason: z.string().min(1).max(1000),
+        })
+        .strict()
+        .parse(request.body);
+      const owned = await service.db.transaction(c => service.ownedLease(c, worker.tenant, worker.id, leaseId, body.claim_generation));
+      const teamId = await resolveDreamTeam(worker.tenant, owned);
+      const auditCtx: Audit = { tenant: worker.tenant, actor: String(owned.binding.member_id), correlation: String(owned.attempt.id) };
+      return await personas.pruneMemberSkill(auditCtx, {
+        teamId,
+        memberId: body.member_id,
+        action: body.action,
+        slug: body.slug,
+        ...(body.merge_into_slug !== undefined ? { mergeIntoSlug: body.merge_into_slug } : {}),
+        ...(body.merged_content !== undefined ? { mergedContent: body.merged_content } : {}),
+        ...(body.supporting_files !== undefined ? { supportingFiles: body.supporting_files } : {}),
+        reason: body.reason,
+        projectId: String(owned.binding.project_id),
+        attemptId: String(owned.attempt.id),
+      });
+    } catch (error) {
+      return replyError(reply, error);
+    }
+  });
+
   app.post('/internal/leases/:id/dream/consolidate-fork', async (request, reply) => {
     try {
       const worker = resolveWorker(request);
@@ -354,6 +495,173 @@ export function registerLeasePersonaRoutes(
         projectId: String(owned.binding.project_id),
         attemptId: String(owned.attempt.id),
       });
+    } catch (error) {
+      return replyError(reply, error);
+    }
+  });
+
+  // ── Org Self-Evolution v2 Lease Routes ─────────────────────────────────────
+
+  app.post('/internal/leases/:id/persona/notes/search', async (request, reply) => {
+    try {
+      const worker = resolveWorker(request);
+      const { id: leaseId } = leaseParams.parse(request.params);
+      const body = z
+        .object({
+          claim_generation: int,
+          note_id: z.string().trim().min(4).max(80).optional(),
+          query: z.string().max(300).optional(),
+          tags: z.array(z.string().min(1).max(60)).max(12).optional(),
+          limit: z.number().int().min(1).max(20).optional(),
+        })
+        .strict()
+        .parse(request.body);
+      const owned = await service.db.transaction(c => service.ownedLease(c, worker.tenant, worker.id, leaseId, body.claim_generation));
+      const rawWorkitemId = String(owned.binding.workitem_id);
+      const isBusinessExecution =
+        !rawWorkitemId.startsWith('__reflect__:') &&
+        !rawWorkitemId.startsWith('__fail_reflect__:') &&
+        !rawWorkitemId.startsWith('__merge__:') &&
+        rawWorkitemId !== '__team_dream__';
+      const auditCtx: Audit = { tenant: worker.tenant, actor: String(owned.binding.member_id), correlation: String(owned.attempt.id) };
+      const notes = await personas.searchMemberNotes(auditCtx, String(owned.binding.member_id), {
+        ...(body.note_id !== undefined ? { noteId: body.note_id } : {}),
+        ...(body.query !== undefined ? { query: body.query } : {}),
+        ...(body.tags !== undefined ? { tags: body.tags } : {}),
+        ...(body.limit !== undefined ? { limit: body.limit } : {}),
+        recordHits: isBusinessExecution,
+        projectId: isBusinessExecution ? String(owned.binding.project_id) : null,
+      });
+      return { notes };
+    } catch (error) {
+      return replyError(reply, error);
+    }
+  });
+
+  app.post('/internal/leases/:id/persona/notes/manage', async (request, reply) => {
+    try {
+      const worker = resolveWorker(request);
+      const { id: leaseId } = leaseParams.parse(request.params);
+      const body = z
+        .object({
+          claim_generation: int,
+          op: noteManageSchema,
+        })
+        .strict()
+        .parse(request.body);
+      const owned = await service.db.transaction(c => service.ownedLease(c, worker.tenant, worker.id, leaseId, body.claim_generation));
+      const auditCtx: Audit = { tenant: worker.tenant, actor: String(owned.binding.member_id), correlation: String(owned.attempt.id) };
+      return await personas.manageNote(auditCtx, String(owned.binding.member_id), body.op as NoteManageInput, {
+        projectId: String(owned.binding.project_id),
+        workitemId: String(owned.binding.workitem_id),
+        attemptId: String(owned.attempt.id),
+      });
+    } catch (error) {
+      return replyError(reply, error);
+    }
+  });
+
+  app.post('/internal/leases/:id/member-dossier', async (request, reply) => {
+    try {
+      const worker = resolveWorker(request);
+      const { id: leaseId } = leaseParams.parse(request.params);
+      const body = z.object({ claim_generation: int, member_id: string }).strict().parse(request.body);
+      const owned = await service.db.transaction(c => service.ownedLease(c, worker.tenant, worker.id, leaseId, body.claim_generation));
+      requireRule(owned.binding.role === 'leader', 'leader_role_required');
+      const proj = (
+        await service.db.query('SELECT team_id FROM project_projections WHERE tenant_id=$1 AND id=$2', [
+          worker.tenant,
+          String(owned.binding.project_id),
+        ])
+      ).rows[0];
+      requireRule(proj?.team_id, 'project_not_found');
+      return await personas.getMemberDossier(worker.tenant, String(proj!.team_id), body.member_id);
+    } catch (error) {
+      return replyError(reply, error);
+    }
+  });
+
+  app.post('/internal/leases/:id/dream/manage-roster', async (request, reply) => {
+    try {
+      const worker = resolveWorker(request);
+      const { id: leaseId } = leaseParams.parse(request.params);
+      const body = z
+        .object({
+          claim_generation: int,
+          op: manageRosterSchema,
+        })
+        .strict()
+        .parse(request.body);
+      const owned = await service.db.transaction(c => service.ownedLease(c, worker.tenant, worker.id, leaseId, body.claim_generation));
+      const teamId = await resolveDreamTeam(worker.tenant, owned);
+      const auditCtx: Audit = { tenant: worker.tenant, actor: String(owned.binding.member_id), correlation: String(owned.attempt.id) };
+      const op = body.op;
+      if (op.action === 'plan_merge_handover') {
+        return await personas.planMergeHandoverGroup(auditCtx, {
+          teamId,
+          projectId: String(owned.binding.project_id),
+          dreamAttemptId: String(owned.attempt.id),
+          targetMemberId: op.target_member_id,
+          sourceMemberIds: op.source_member_ids,
+          roleExpectation: op.role_expectation,
+          reason: op.reason,
+        });
+      }
+      if (op.action === 'move_to_reserve' || op.action === 'promote_to_core') {
+        return await personas.manageTeamRoster(auditCtx, {
+          teamId,
+          action: op.action,
+          memberId: op.member_id,
+          reason: op.reason,
+          projectId: String(owned.binding.project_id),
+          attemptId: String(owned.attempt.id),
+        });
+      }
+      const mapped: ManageTeamRosterInput = {
+        teamId,
+        action: 'merge_and_retire',
+        memberId: op.member_id,
+        targetMemberId: op.target_member_id,
+        reason: op.reason,
+        projectId: String(owned.binding.project_id),
+        attemptId: String(owned.attempt.id),
+      };
+      return await personas.manageTeamRoster(auditCtx, mapped);
+    } catch (error) {
+      return replyError(reply, error);
+    }
+  });
+
+  app.post('/internal/leases/:id/merge/handover-bundle', async (request, reply) => {
+    try {
+      const worker = resolveWorker(request);
+      const { id: leaseId } = leaseParams.parse(request.params);
+      const body = z.object({ claim_generation: int }).strict().parse(request.body);
+      const owned = await service.db.transaction(c => service.ownedLease(c, worker.tenant, worker.id, leaseId, body.claim_generation));
+      const rawWorkitemId = String(owned.binding.workitem_id);
+      requireRule(rawWorkitemId.startsWith('__merge__:'), 'merge_handover_lease_required');
+      const groupId = rawWorkitemId.slice('__merge__:'.length);
+      const bundle = await personas.buildMergeHandoverBundle(worker.tenant, groupId);
+      requireRule(bundle.target_member_id === String(owned.binding.member_id), 'merge_handover_target_mismatch');
+      return bundle;
+    } catch (error) {
+      return replyError(reply, error);
+    }
+  });
+
+  app.post('/internal/leases/:id/dream/member-notes', async (request, reply) => {
+    try {
+      const worker = resolveWorker(request);
+      const { id: leaseId } = leaseParams.parse(request.params);
+      const body = z.object({ claim_generation: int, member_id: string }).strict().parse(request.body);
+      const owned = await service.db.transaction(c => service.ownedLease(c, worker.tenant, worker.id, leaseId, body.claim_generation));
+      const teamId = await resolveDreamTeam(worker.tenant, owned);
+      const target = (
+        await service.db.query('SELECT team_id FROM members WHERE tenant_id=$1 AND id=$2', [worker.tenant, body.member_id])
+      ).rows[0];
+      requireRule(target && String(target.team_id) === teamId, 'dream_cross_team_forbidden');
+      const notes = await personas.listMemberNotes(worker.tenant, body.member_id, { status: 'active', limit: 30 });
+      return { member_id: body.member_id, notes };
     } catch (error) {
       return replyError(reply, error);
     }
@@ -413,7 +721,9 @@ export function registerPersonaSurfaces(
           bounded_memory_ops: z.array(memoryOpSchema).min(1).max(10).optional(),
           runner_config: z
             .object({
-              thinking_level: z.enum(['off', 'minimal', 'low', 'medium', 'high']).optional(),
+              model_provider: z.string().min(1).max(80).optional(),
+              model_id: z.string().min(1).max(160).optional(),
+              thinking_level: z.enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']).optional(),
               extensions: z.array(z.string()).optional(),
               enable_self_evolution: z.boolean().optional(),
             })
@@ -485,6 +795,22 @@ export function registerPersonaSurfaces(
       const { memberId } = memberParams.parse(request.params);
       const limit = Number((request.query as { limit?: string })?.limit ?? 50) || 50;
       return { member_id: memberId, items: await personas.listSkillLedger(principal.tenant, memberId, limit) };
+    } catch (error) {
+      return replyError(reply, error);
+    }
+  });
+
+  app.get('/internal/members/:memberId/notes', async (request, reply) => {
+    try {
+      const principal = resolveCaller(request);
+      const { memberId } = memberParams.parse(request.params);
+      const rawStatus = String((request.query as { status?: string })?.status ?? 'active');
+      const status = (rawStatus === 'all' || rawStatus === 'promoted' || rawStatus === 'archived' ? rawStatus : 'active') as
+        | 'active'
+        | 'promoted'
+        | 'archived'
+        | 'all';
+      return { member_id: memberId, items: await personas.listMemberNotes(principal.tenant, memberId, { status }) };
     } catch (error) {
       return replyError(reply, error);
     }

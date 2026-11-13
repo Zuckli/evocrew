@@ -175,8 +175,8 @@ function parseCliArgs(argv: string[]): CliOptions {
     repeat: 1,
     workers: 6,
     harnessReplicas: 2,
-    blankReserve: 1,
-    maxCoreRoster: 8,
+    blankReserve: 0,
+    maxCoreRoster: 0,
     spawnStack: false,
     force: false,
     reportOnly: false,
@@ -266,9 +266,11 @@ function parseCliArgs(argv: string[]): CliOptions {
       case '--blank-reserve':
         opts.blankReserve = Math.max(0, Math.min(4, Number.parseInt(nextVal(), 10)));
         break;
-      case '--max-core-roster':
-        opts.maxCoreRoster = Math.max(3, Math.min(20, Number.parseInt(nextVal(), 10)));
+      case '--max-core-roster': {
+        const parsed = Number.parseInt(nextVal(), 10);
+        opts.maxCoreRoster = parsed <= 0 ? 0 : Math.max(3, Math.min(50, parsed));
         break;
+      }
       case '--spawn-stack':
         opts.spawnStack = true;
         break;
@@ -293,8 +295,8 @@ function parseCliArgs(argv: string[]): CliOptions {
             '  --ids <1,2,3,...>                          Ordered task IDs (1..100; preserves given order!)',
             '  --probe-ids <5,9,...>                      Subset of IDs to run cold-start `fanout` in warm-probe mode',
             '  --limit <n>                                Cap number of Chinese tasks',
-            '  --blank-reserve <n>                        Ensure >=n blank-slate reserve workers on warm team (default: 1)',
-            '  --max-core-roster <n>                      Cap total active core workers when topping up blank reserve (default: 8)',
+            '  --blank-reserve <n>                        Optional pre-seeded blank-slate reserve workers on warm team (default: 0; on-demand hiring is unlimited)',
+            '  --max-core-roster <n>                      Optional cap on active specialists when topping up reserve (0=uncapped natural 4-tier roster, default: 0)',
             '  --spawn-stack                              Auto-spawn isolated 1 API + 2 Harness + N Workers stack',
             '  --workers <n>                              Worker processes & MAX_ACTIVE_ATTEMPTS (default: 6)',
             '  --api <url>                                Existing API URL if not using --spawn-stack',
@@ -472,6 +474,7 @@ async function startIsolatedBenchmarkStack(input: {
   harnessCount: number;
   workerCount: number;
   userToken: string;
+  blankReserve: number;
 }): Promise<ManagedStack> {
   const stackDataDir = resolve(input.outDir, 'stack-data');
   const logDir = resolve(stackDataDir, 'logs');
@@ -527,6 +530,7 @@ async function startIsolatedBenchmarkStack(input: {
         PI_MODEL_ID: input.modelId,
         DEFAULT_MODEL_PROVIDER: input.provider,
         DEFAULT_MODEL_ID: input.modelId,
+        TEAM_DREAM_ALWAYS_POST_MORTEM: process.env.TEAM_DREAM_ALWAYS_POST_MORTEM ?? '1',
         ...envExtra,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -610,6 +614,11 @@ async function startIsolatedBenchmarkStack(input: {
   }
 }
 
+function isRetryableTransportError(err: unknown): boolean {
+  const msg = err instanceof Error ? `${err.name} ${err.message} ${String((err as { cause?: unknown }).cause ?? '')}` : String(err);
+  return /fetch failed|ECONNRESET|ETIMEDOUT|ECONNREFUSED|EPIPE|UND_ERR_|TimeoutError|AbortError|socket hang up/i.test(msg);
+}
+
 async function apiJson<T>(
   apiUrl: string,
   token: string,
@@ -624,17 +633,37 @@ async function apiJson<T>(
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
 
-  const res = await fetch(`${apiUrl}${path}`, {
-    method,
-    headers,
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    signal: AbortSignal.timeout(45_000),
-  });
-  const text = await res.text();
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status} ${method} ${path}: ${text.slice(0, 400)}`);
+  const maxAttempts = method === 'GET' || Boolean(idempotencyKey) ? 4 : 1;
+  let lastErr: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const res = await fetch(`${apiUrl}${path}`, {
+        method,
+        headers,
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        signal: AbortSignal.timeout(45_000),
+      });
+      const text = await res.text();
+      if (!res.ok) {
+        if (attempt < maxAttempts && (res.status === 502 || res.status === 503 || res.status === 504)) {
+          await delay(1_000 * 2 ** (attempt - 1));
+          continue;
+        }
+        throw new Error(`HTTP ${res.status} ${method} ${path}: ${text.slice(0, 400)}`);
+      }
+      return (text ? JSON.parse(text) : {}) as T;
+    } catch (err) {
+      lastErr = err;
+      if (attempt < maxAttempts && isRetryableTransportError(err)) {
+        const waitMs = 1_000 * 2 ** (attempt - 1);
+        console.warn(`  [apiJson retry ${attempt}/${maxAttempts - 1}] ${method} ${path}: ${err instanceof Error ? err.message : String(err)} (wait ${waitMs}ms)`);
+        await delay(waitMs);
+        continue;
+      }
+      throw err;
+    }
   }
-  return (text ? JSON.parse(text) : {}) as T;
+  throw lastErr;
 }
 
 async function downloadProjectAssetBytes(
@@ -649,14 +678,31 @@ async function downloadProjectAssetBytes(
     'GET',
     `/v1/projects/${encodeURIComponent(projectId)}/assets/${encodeURIComponent(assetId)}/download`,
   );
-  const res = await fetch(`${apiUrl}${ticket.download_url}`, {
-    headers: { Authorization: `Bearer ${token}` },
-    signal: AbortSignal.timeout(60_000),
-  });
-  if (!res.ok) {
-    throw new Error(`Asset download HTTP ${res.status} for ${assetId}`);
+  let lastErr: unknown;
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    try {
+      const res = await fetch(`${apiUrl}${ticket.download_url}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(60_000),
+      });
+      if (!res.ok) {
+        if (attempt < 4 && (res.status === 502 || res.status === 503 || res.status === 504)) {
+          await delay(1_000 * 2 ** (attempt - 1));
+          continue;
+        }
+        throw new Error(`Asset download HTTP ${res.status} for ${assetId}`);
+      }
+      return Buffer.from(await res.arrayBuffer());
+    } catch (err) {
+      lastErr = err;
+      if (attempt < 4 && isRetryableTransportError(err)) {
+        await delay(1_000 * 2 ** (attempt - 1));
+        continue;
+      }
+      throw err;
+    }
   }
-  return Buffer.from(await res.arrayBuffer());
+  throw lastErr;
 }
 
 interface TeamSnapshot {
@@ -692,7 +738,7 @@ async function queryTeamSnapshot(
   try {
     await client.query(`SET search_path TO "${schema}", public`);
     const membersRes = await client.query(
-      `SELECT m.id, COALESCE(p.is_blank_slate, true) AS is_blank_slate, COALESCE(p.roster_tier, 'core') AS roster_tier
+      `SELECT m.id, COALESCE(p.is_blank_slate, true) AS is_blank_slate, COALESCE(p.roster_tier, 'reserve') AS roster_tier
        FROM members m
        LEFT JOIN member_profiles p ON p.tenant_id=m.tenant_id AND p.member_id=m.id
        WHERE m.team_id=$1 AND m.role='member' AND m.lifecycle='active'`,
@@ -704,10 +750,10 @@ async function queryTeamSnapshot(
     let ephemeralForksCount = 0;
     for (const r of membersRes.rows) {
       const mid = String(r.id);
-      if (r.is_blank_slate) blankMemberIds.add(mid);
+      if (r.is_blank_slate || r.roster_tier === 'reserve') blankMemberIds.add(mid);
       else specialistMemberIds.add(mid);
       if (r.roster_tier === 'ephemeral_fork') ephemeralForksCount += 1;
-      else coreCount += 1;
+      else if (r.roster_tier === 'core' || r.roster_tier === 'probationary') coreCount += 1;
     }
 
     const activeMemberIds = [...specialistMemberIds, ...blankMemberIds];
@@ -817,7 +863,18 @@ async function waitProjectSleepConsolidation(input: {
           ).rows[0]?.n ?? 0,
         );
 
-        if (pendingReflections === 0 && openTeamBindings === 0 && writableTeamAttempts === 0) {
+        const pendingMergeGroups = Number(
+          (
+            await client.query(
+              `SELECT count(*)::int AS n
+               FROM member_merge_groups
+               WHERE team_id=$1 AND status IN ('pending', 'running')`,
+              [teamId],
+            )
+          ).rows[0]?.n ?? 0,
+        );
+
+        if (pendingReflections === 0 && pendingMergeGroups === 0 && openTeamBindings === 0 && writableTeamAttempts === 0) {
           return {
             dreamOutcome: String(dreamRow.kind),
             sleepMs: Date.now() - startedAt,
@@ -841,9 +898,12 @@ interface DbProjectTelemetry {
   truncatedAttempts: number;
   reworkCount: number;
   contractsDeclaredCount: number;
+  contractRefsDeclaredCount: number;
+  verifyCommandsDeclaredCount: number;
   verifyRunsCount: number;
   failureReflectionsCount: number;
   skillViewCalls: number;
+  reflectionSkillViewCalls: number;
   skillsCreatedOrPatched: number;
   specialistReusedWorkitems: number;
   blankCultivatedWorkitems: number;
@@ -852,6 +912,7 @@ interface DbProjectTelemetry {
   dreamPlaybookUpdates: number;
   dreamForkMerges: number;
   dreamForkPromotes: number;
+  dreamReserveMoves: number;
 }
 
 async function queryDbProjectTelemetry(input: {
@@ -868,9 +929,12 @@ async function queryDbProjectTelemetry(input: {
     truncatedAttempts: 0,
     reworkCount: 0,
     contractsDeclaredCount: 0,
+    contractRefsDeclaredCount: 0,
+    verifyCommandsDeclaredCount: 0,
     verifyRunsCount: 0,
     failureReflectionsCount: 0,
     skillViewCalls: 0,
+    reflectionSkillViewCalls: 0,
     skillsCreatedOrPatched: 0,
     specialistReusedWorkitems: 0,
     blankCultivatedWorkitems: 0,
@@ -879,6 +943,7 @@ async function queryDbProjectTelemetry(input: {
     dreamPlaybookUpdates: 0,
     dreamForkMerges: 0,
     dreamForkPromotes: 0,
+    dreamReserveMoves: 0,
   };
   if (!input.pool || !input.schema) return empty;
   const client = await input.pool.connect();
@@ -894,6 +959,19 @@ async function queryDbProjectTelemetry(input: {
       [input.projectId],
     );
     const attemptIds = attemptsRes.rows.map(r => String(r.id));
+    const reflectionAttemptIds = new Set(
+      attemptsRes.rows
+        .filter(r => {
+          const wid = String(r.workitem_id ?? '');
+          return (
+            wid.startsWith('__reflect__:') ||
+            wid.startsWith('__fail_reflect__:') ||
+            wid.startsWith('__merge__:') ||
+            wid === '__team_dream__'
+          );
+        })
+        .map(r => String(r.id)),
+    );
 
     const firstBusinessMemberByWorkitem = new Map<string, { memberId: string; rosterTier: string }>();
     for (const r of attemptsRes.rows) {
@@ -926,12 +1004,13 @@ async function queryDbProjectTelemetry(input: {
     let gateRejections = 0;
     let truncatedAttempts = 0;
     let skillViewCalls = 0;
+    let reflectionSkillViewCalls = 0;
     let verifyRunsCount = 0;
     const gateIssues: string[] = [];
 
     if (attemptIds.length > 0) {
       const evts = await client.query(
-        `SELECT kind, payload
+        `SELECT attempt_id, kind, payload
          FROM worker_events
          WHERE attempt_id = ANY($1::text[])
            AND (
@@ -957,7 +1036,11 @@ async function queryDbProjectTelemetry(input: {
         } else if (row.kind === 'engine.warning') {
           truncatedAttempts += 1;
         } else if (row.kind === 'skill.viewed') {
-          skillViewCalls += 1;
+          if (reflectionAttemptIds.has(String(row.attempt_id))) {
+            reflectionSkillViewCalls += 1;
+          } else {
+            skillViewCalls += 1;
+          }
         } else if (row.kind === 'tool.finished' && p.tool === 'submit_deliverable') {
           if (p.outcome === 'contract_verification_failed' || typeof p.exit_code === 'number') {
             verifyRunsCount += 1;
@@ -985,11 +1068,17 @@ async function queryDbProjectTelemetry(input: {
     const workitemsArr = Array.isArray((projRow?.data as { workitems?: unknown[] } | undefined)?.workitems)
       ? ((projRow!.data as { workitems: Array<{ id?: string; meta?: { contract_refs?: unknown[]; verify_command?: string } }> }).workitems)
       : [];
-    const contractsDeclaredCount = workitemsArr.filter(
+    const businessWorkitemsArr = workitemsArr.filter(w => !String(w.id ?? '').startsWith('__'));
+    const contractRefsDeclaredCount = businessWorkitemsArr.filter(
+      w => Array.isArray(w.meta?.contract_refs) && w.meta!.contract_refs.length > 0,
+    ).length;
+    const verifyCommandsDeclaredCount = businessWorkitemsArr.filter(
+      w => Boolean(w.meta?.verify_command && String(w.meta.verify_command).trim()),
+    ).length;
+    const contractsDeclaredCount = businessWorkitemsArr.filter(
       w =>
-        !String(w.id ?? '').startsWith('__') &&
-        ((Array.isArray(w.meta?.contract_refs) && w.meta!.contract_refs.length > 0) ||
-          Boolean(w.meta?.verify_command)),
+        (Array.isArray(w.meta?.contract_refs) && w.meta!.contract_refs.length > 0) ||
+        Boolean(w.meta?.verify_command && String(w.meta.verify_command).trim()),
     ).length;
 
     const reworkCount = Number(
@@ -1032,13 +1121,25 @@ async function queryDbProjectTelemetry(input: {
     let dreamPlaybookUpdates = 0;
     let dreamForkMerges = 0;
     let dreamForkPromotes = 0;
+    let dreamReserveMoves = 0;
     for (const r of dreamLedgerRows) {
       const act = String(r.action);
       if (act === 'skill_harmonize') dreamHarmonizeCount += 1;
-      else if (act === 'playbook_update' || act === 'team_asset_write' || act === 'team_asset_remove') {
+      else if (act === 'playbook_update' || act === 'team_asset_write' || act === 'team_asset_remove' || act === 'leader_lesson_update') {
         dreamPlaybookUpdates += 1;
-      } else if (act === 'fork_merge_retire') dreamForkMerges += 1;
-      else if (act === 'fork_promote') dreamForkPromotes += 1;
+      } else if (
+        act === 'fork_merge_retire' ||
+        act === 'member_merge_retire' ||
+        act === 'merge_group_completed' ||
+        act === 'probation_retire' ||
+        act === 'member_retire'
+      ) {
+        dreamForkMerges += 1;
+      } else if (act === 'fork_promote' || act === 'probation_promote' || act === 'member_promoted_to_core') {
+        dreamForkPromotes += 1;
+      } else if (act === 'member_moved_to_reserve') {
+        dreamReserveMoves += 1;
+      }
     }
 
     return {
@@ -1049,9 +1150,12 @@ async function queryDbProjectTelemetry(input: {
       truncatedAttempts,
       reworkCount,
       contractsDeclaredCount,
+      contractRefsDeclaredCount,
+      verifyCommandsDeclaredCount,
       verifyRunsCount,
       failureReflectionsCount,
       skillViewCalls,
+      reflectionSkillViewCalls,
       skillsCreatedOrPatched,
       specialistReusedWorkitems,
       blankCultivatedWorkitems,
@@ -1060,6 +1164,7 @@ async function queryDbProjectTelemetry(input: {
       dreamPlaybookUpdates,
       dreamForkMerges,
       dreamForkPromotes,
+      dreamReserveMoves,
     };
   } catch (err) {
     console.warn(`[telemetry] DB telemetry query failed for ${input.projectId}:`, err instanceof Error ? err.message : String(err));
@@ -1151,19 +1256,19 @@ async function runArmFanoutTask(input: {
   let preSnap = await queryTeamSnapshot(input.dbPool, input.dbSchema, teamId);
   let hiredBlankReserve = false;
 
-  // In warm mode, keep at least `blankReserve` active blank-slate worker seats available before intake
-  // so cross-domain tasks can cultivate fresh domain specialists rather than overloading old ones.
+  // In warm mode, keep at least `blankReserve` active reserve blank-slate worker seats available
+  // before intake so new domains can organically cultivate fresh specialists (natural 4-tier roster;
+  // only apply maxCoreRoster cap if explicitly configured > 0).
+  const underOptionalRosterCap = input.maxCoreRoster <= 0 || preSnap.coreCount < input.maxCoreRoster;
   if (
     arm === 'fanout-warm' &&
     input.blankReserve > 0 &&
     preSnap.specialistsCount + preSnap.blankSlatesCount > 0 &&
     preSnap.blankSlatesCount < input.blankReserve &&
-    preSnap.coreCount < input.maxCoreRoster
+    underOptionalRosterCap
   ) {
-    const needed = Math.min(
-      input.blankReserve - preSnap.blankSlatesCount,
-      input.maxCoreRoster - preSnap.coreCount,
-    );
+    const reserveGap = input.blankReserve - preSnap.blankSlatesCount;
+    const needed = input.maxCoreRoster > 0 ? Math.min(reserveGap, input.maxCoreRoster - preSnap.coreCount) : reserveGap;
     for (let k = 0; k < needed; k++) {
       try {
         await apiJson(
@@ -1398,6 +1503,8 @@ async function runArmFanoutTask(input: {
     reworkCount: dbTelemetry.reworkCount,
     workitemsTotal,
     contractsDeclaredCount: dbTelemetry.contractsDeclaredCount,
+    contractRefsDeclaredCount: dbTelemetry.contractRefsDeclaredCount,
+    verifyCommandsDeclaredCount: dbTelemetry.verifyCommandsDeclaredCount,
     verifyRunsCount: dbTelemetry.verifyRunsCount,
     failureReflectionsCount: dbTelemetry.failureReflectionsCount,
     preSpecialists: preSnap.specialistsCount,
@@ -1410,6 +1517,7 @@ async function runArmFanoutTask(input: {
     blankCultivatedWorkitems: dbTelemetry.blankCultivatedWorkitems,
     forkedWorkitems: dbTelemetry.forkedWorkitems,
     skillViewCalls: dbTelemetry.skillViewCalls,
+    reflectionSkillViewCalls: dbTelemetry.reflectionSkillViewCalls,
     skillsCreatedOrPatched: dbTelemetry.skillsCreatedOrPatched,
     newlyGraduatedSpecialists,
     dreamOutcome: sleepResult.dreamOutcome,
@@ -1417,6 +1525,7 @@ async function runArmFanoutTask(input: {
     dreamPlaybookUpdates: dbTelemetry.dreamPlaybookUpdates,
     dreamForkMerges: dbTelemetry.dreamForkMerges,
     dreamForkPromotes: dbTelemetry.dreamForkPromotes,
+    dreamReserveMoves: dbTelemetry.dreamReserveMoves,
     postPlaybookChars: postSnap.playbookChars,
     postSharedAssetsCount: postSnap.sharedAssetsCount,
   };
@@ -1968,10 +2077,33 @@ async function main(): Promise<void> {
 
   let managedStack: ManagedStack | null = null;
   let dbPool: pg.Pool | null = null;
+  let caffeinateChild: ChildProcess | null = null;
   const runSlug = basename(opts.outDir).replace(/[^a-zA-Z0-9_-]/g, '-');
   const effectiveSchema = opts.schema ?? (opts.spawnStack ? sanitizeSchemaSlug(runSlug) : 'harness');
 
+  // Prevent macOS idle/system sleep during multi-hour runs so Worker lease heartbeats never stall.
+  if (process.platform === 'darwin' && process.env.DRB_NO_CAFFEINATE !== '1') {
+    try {
+      caffeinateChild = spawn('caffeinate', ['-dims', '-w', String(process.pid)], {
+        stdio: 'ignore',
+        detached: false,
+      });
+      caffeinateChild.unref();
+      console.log(`[drb] macOS sleep guard enabled via caffeinate -dims -w ${process.pid}`);
+    } catch {
+      caffeinateChild = null;
+    }
+  }
+
   const cleanup = async () => {
+    if (caffeinateChild && !caffeinateChild.killed) {
+      try {
+        caffeinateChild.kill('SIGTERM');
+      } catch {
+        // ignore
+      }
+      caffeinateChild = null;
+    }
     await dbPool?.end().catch(() => {});
     await managedStack?.stop().catch(() => {});
   };
@@ -1993,6 +2125,7 @@ async function main(): Promise<void> {
         harnessCount: opts.harnessReplicas,
         workerCount: opts.workers,
         userToken: opts.token,
+        blankReserve: opts.blankReserve,
       });
     }
 

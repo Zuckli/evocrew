@@ -8,8 +8,10 @@ import {
   DEFAULT_EXTENSION_REGISTRY,
   ExtensionRegistry,
   ExtensionRegistryError,
+  HERMES_PERSONA_EXTENSION_SPEC,
   RoleResourceLoaderError,
   roleResourceLoader,
+  type HermesPersonaSessionBridge,
   type RoleExtensionSpec,
 } from '../src/index.js';
 
@@ -190,6 +192,122 @@ test('a failing role extension aborts the run instead of silently shrinking it',
         systemPrompt: 'role prompt',
       }),
     ).rejects.toThrow(RoleResourceLoaderError);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('hermes_persona skill_manage enforces Read-Before-Write on patch and supports atomic operations batch', async () => {
+  const root = resolve(SCRATCH, 'hermes-rbw');
+  try {
+    await mkdir(root, { recursive: true });
+    let batchCalled = 0;
+    let patchCalled = 0;
+    const bridge: HermesPersonaSessionBridge = {
+      listSkills: async () => [],
+      viewSkill: async (_id, name) => ({
+        skill: {
+          slug: name,
+          name,
+          description: 'desc',
+          category: 'research',
+          tags: [],
+          status: 'active',
+          pinned: false,
+          locked: false,
+          use_count: 1,
+          supporting_file_paths: [],
+          skill_md: '# Existing\nold line',
+          supporting_files: {},
+        },
+      }),
+      manageSkill: async (_id, op) => {
+        if (op.action === 'patch') patchCalled += 1;
+        return {
+          action: op.action,
+          skill: {
+            slug: op.action === 'create' ? (op.slug ?? op.name) : op.name,
+            name: op.name,
+            description: 'desc',
+            category: 'research',
+            tags: [],
+            status: 'active',
+            pinned: false,
+            locked: false,
+            use_count: 0,
+            supporting_file_paths: [],
+          },
+        };
+      },
+      manageSkillBatch: async (_id, ops) => {
+        batchCalled += 1;
+        return {
+          results: ops.map(op => ({
+            action: op.action,
+            skill: {
+              slug: op.action === 'create' ? (op.slug ?? op.name) : op.name,
+              name: op.name,
+              description: 'desc',
+              category: 'research',
+              tags: [],
+              status: 'active',
+              pinned: false,
+              locked: false,
+              use_count: 0,
+              supporting_file_paths: [],
+            },
+          })),
+        };
+      },
+      manageMemory: async () => ({ ok: true, chars_used: 0, char_limit: 2200, percent_used: 0, entries_count: 0, message: 'ok' }),
+      updatePersonaSummary: async () => ({ display_name: 'Worker', bio: '', specialty_tags: [], is_blank_slate: false }),
+    };
+
+    const registry = new ExtensionRegistry([HERMES_PERSONA_EXTENSION_SPEC]);
+    const loaded = await roleResourceLoader({
+      identity: agentIdentity({ role: 'worker_reflection', instance_id: 'm1' }),
+      registry,
+      cwd: root,
+      agentDir: resolve(root, 'agent'),
+      systemPrompt: 'reflect',
+      ports: { hermesPersona: bridge },
+    });
+
+    type ToolDef = { execute: (id: string, args: Record<string, unknown>) => Promise<{ content: { text: string }[] }> };
+    const ext = loaded.loader.getExtensions().extensions[0]!;
+    const skillManage = ext.tools.get('skill_manage')!.definition as unknown as ToolDef;
+    const skillView = ext.tools.get('skill_view')!.definition as unknown as ToolDef;
+
+    // 1. Patch without prior skill_view is blocked by Read-Before-Write
+    const blocked = await skillManage.execute('c1', {
+      action: 'patch',
+      name: 'existing-skill',
+      old_string: 'old line',
+      new_string: 'new line',
+    });
+    expect(blocked.content[0]!.text).toContain('read_before_write_required');
+    expect(patchCalled).toBe(0);
+
+    // 2. After skill_view, patch succeeds!
+    await skillView.execute('c2', { name: 'existing-skill' });
+    const okPatch = await skillManage.execute('c3', {
+      action: 'patch',
+      name: 'existing-skill',
+      old_string: 'old line',
+      new_string: 'new line',
+    });
+    expect(okPatch.content[0]!.text).toContain('"ok":true');
+    expect(patchCalled).toBe(1);
+
+    // 3. Batch create + write_file succeeds in one atomic call without needing skill_view first
+    const batchRes = await skillManage.execute('c4', {
+      operations: [
+        { action: 'create', slug: 'umbrella-skill', name: 'Umbrella Skill', description: 'class umbrella', content: '# Umbrella' },
+        { action: 'write_file', name: 'umbrella-skill', file_path: 'references/deep.md', file_content: '# Deep' },
+      ],
+    });
+    expect(batchRes.content[0]!.text).toContain('"batch":true');
+    expect(batchCalled).toBe(1);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

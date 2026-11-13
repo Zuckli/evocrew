@@ -551,7 +551,7 @@ export function registerProductExperienceSurfaces(
           `SELECT workitem_id, member_id, id AS binding_id, generation, state, created_at
            FROM bindings
            WHERE tenant_id=$1 AND project_id=$2
-           ORDER BY workitem_id, generation ASC, created_at ASC`,
+           ORDER BY workitem_id, created_at ASC, generation ASC`,
           [principal.tenant, projectId],
         ),
         db.query(
@@ -589,7 +589,7 @@ export function registerProductExperienceSurfaces(
             ? rawWid.split(':')[1] ?? rawWid
             : rawWid;
         if (
-          !rawWid.startsWith('__') &&
+          !isReservedSystemWorkitem(rawWid) &&
           !activeByWork.has(rawWid) &&
           (row.writable || ['created', 'running', 'waiting_external', 'recovering'].includes(String(row.phase)))
         ) {
@@ -839,7 +839,7 @@ export function registerProductExperienceSurfaces(
         await db.query(
           `SELECT id, member_id, generation, state, created_at FROM bindings
            WHERE tenant_id=$1 AND project_id=$2 AND workitem_id=$3
-           ORDER BY generation ASC, created_at ASC`,
+           ORDER BY created_at ASC, generation ASC`,
           [principal.tenant, projectId, workitemId],
         )
       ).rows;
@@ -1048,7 +1048,7 @@ export function registerProductExperienceSurfaces(
         db.query(
           `SELECT DISTINCT ON (workitem_id) workitem_id, member_id
            FROM bindings WHERE tenant_id=$1 AND project_id=$2
-           ORDER BY workitem_id, generation DESC`,
+           ORDER BY workitem_id, (state <> 'released') DESC, created_at DESC, generation DESC`,
           [principal.tenant, projectId],
         ),
         db.query(

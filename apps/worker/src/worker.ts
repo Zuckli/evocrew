@@ -20,6 +20,36 @@ const COALESCEABLE_DELTA_KINDS = new Set([
   'assistant.toolcall_delta',
 ]);
 
+function stripNullBytes<T>(value: T): T {
+  if (typeof value === 'string') {
+    return (value.includes('\u0000') ? value.replace(/\u0000/g, '') : value) as T;
+  }
+  if (Array.isArray(value)) {
+    let changed = false;
+    const next = value.map(item => {
+      const clean = stripNullBytes(item);
+      if (clean !== item) changed = true;
+      return clean;
+    });
+    return (changed ? next : value) as T;
+  }
+  if (value && typeof value === 'object') {
+    const proto = Object.getPrototypeOf(value);
+    if (proto === Object.prototype || proto === null) {
+      let changed = false;
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        const cleanKey = k.includes('\u0000') ? k.replace(/\u0000/g, '') : k;
+        const cleanVal = stripNullBytes(v);
+        if (cleanKey !== k || cleanVal !== v) changed = true;
+        out[cleanKey] = cleanVal;
+      }
+      return (changed ? out : value) as T;
+    }
+  }
+  return value;
+}
+
 export class EventBuffer {
   private sequence = 0;
   /**
@@ -56,7 +86,10 @@ export class EventBuffer {
         typeof event.payload.delta === 'string' &&
         last.payload.delta.length < 2048
       ) {
-        last.payload.delta += event.payload.delta;
+        const cleanDelta = event.payload.delta.includes('\u0000')
+          ? event.payload.delta.replace(/\u0000/g, '')
+          : event.payload.delta;
+        last.payload.delta += cleanDelta;
         return;
       }
     }
@@ -64,7 +97,7 @@ export class EventBuffer {
       this.overflow = true;
       return;
     }
-    this.pending.push({ local_seq: ++this.sequence, kind: event.kind, payload: structuredClone(event.payload) });
+    this.pending.push({ local_seq: ++this.sequence, kind: event.kind, payload: stripNullBytes(structuredClone(event.payload)) });
   }
 
   acknowledge(highwater: number): void {
@@ -144,8 +177,9 @@ export class PiWorker {
           try {
             await this.transport.request('POST', `/internal/leases/${lease.id}/renew`, { claim_generation: lease.claim_generation, ttl_ms: this.ttlMs });
             return;
-          } catch {
+          } catch (error) {
             if (attempt === 3) {
+              console.error(`worker lease renew failed (lease=${lease.id} attempt=${lease.manifest.attempt_id}):`, error instanceof Error ? error.message : String(error));
               leaseLost = true;
               controller.abort();
               return;
@@ -157,7 +191,8 @@ export class PiWorker {
     }, Math.max(20, Math.floor(this.ttlMs / 3)));
 
     const drain = setInterval(() => {
-      void flush().catch(() => {
+      void flush().catch(error => {
+        console.error(`worker event flush failed (lease=${lease.id} attempt=${lease.manifest.attempt_id}):`, error instanceof Error ? error.message : String(error));
         leaseLost = true;
         controller.abort();
       });
@@ -228,6 +263,12 @@ export class PiWorker {
           `/internal/leases/${lease.id}/persona/skills/manage`,
           { claim_generation: lease.claim_generation, op },
         ),
+      manageSkillBatch: async (_id, ops) =>
+        this.transport.request<{ results: { skill: (HermesSkillSummary & { content_sha256?: string }) | null; action: string }[] }>(
+          'POST',
+          `/internal/leases/${lease.id}/persona/skills/manage`,
+          { claim_generation: lease.claim_generation, operations: ops },
+        ),
       manageMemory: async (_id, operations) =>
         this.transport.request('POST', `/internal/leases/${lease.id}/persona/memory/manage`, {
           claim_generation: lease.claim_generation,
@@ -237,6 +278,21 @@ export class PiWorker {
         this.transport.request('POST', `/internal/leases/${lease.id}/persona/profile`, {
           claim_generation: lease.claim_generation,
           ...patch,
+        }),
+      searchNotes: async (_id, query) => {
+        const res = await this.transport.request<{ notes: unknown[] }>('POST', `/internal/leases/${lease.id}/persona/notes/search`, {
+          claim_generation: lease.claim_generation,
+          ...(query.note_id !== undefined ? { note_id: query.note_id } : {}),
+          ...(query.query !== undefined ? { query: query.query } : {}),
+          ...(query.tags !== undefined ? { tags: query.tags } : {}),
+          ...(query.limit !== undefined ? { limit: query.limit } : {}),
+        });
+        return (res.notes ?? []) as Awaited<ReturnType<NonNullable<HermesPersonaSessionBridge['searchNotes']>>>;
+      },
+      manageNote: async (_id, op) =>
+        this.transport.request('POST', `/internal/leases/${lease.id}/persona/notes/manage`, {
+          claim_generation: lease.claim_generation,
+          op,
         }),
     };
 
@@ -256,8 +312,23 @@ export class PiWorker {
           claim_generation: lease.claim_generation,
           ...input,
         }),
+      pruneSkill: input =>
+        this.transport.request('POST', `/internal/leases/${lease.id}/dream/prune-skill`, {
+          claim_generation: lease.claim_generation,
+          ...input,
+        }),
       consolidateFork: input =>
         this.transport.request('POST', `/internal/leases/${lease.id}/dream/consolidate-fork`, {
+          claim_generation: lease.claim_generation,
+          ...input,
+        }),
+      manageTeamRoster: input =>
+        this.transport.request('POST', `/internal/leases/${lease.id}/dream/manage-roster`, {
+          claim_generation: lease.claim_generation,
+          op: input,
+        }),
+      viewMemberNotes: input =>
+        this.transport.request('POST', `/internal/leases/${lease.id}/dream/member-notes`, {
           claim_generation: lease.claim_generation,
           ...input,
         }),
@@ -302,6 +373,15 @@ export class PiWorker {
         dreamBridge,
         inspectTeamProfiles: () =>
           this.transport.request('POST', `/internal/leases/${lease.id}/team-personas`, {
+            claim_generation: lease.claim_generation,
+          }),
+        inspectMemberDossier: (memberId: string) =>
+          this.transport.request('POST', `/internal/leases/${lease.id}/member-dossier`, {
+            claim_generation: lease.claim_generation,
+            member_id: memberId,
+          }),
+        fetchMergeHandoverBundle: () =>
+          this.transport.request('POST', `/internal/leases/${lease.id}/merge/handover-bundle`, {
             claim_generation: lease.claim_generation,
           }),
         onSteerReady: handler => {

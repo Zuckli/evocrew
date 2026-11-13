@@ -29,8 +29,8 @@ test('the ready set is deterministic and respects dependencies, capacity, member
  const capped = computeReadySet(input({ workitems: [work('w3'), work('w1'), work('w2')] }), 2);
  expect(capped.ready.map(candidate => candidate.workitem_id)).toEqual(['w3', 'w1']);
  expect(capped.skipped).toContainEqual(expect.objectContaining({ workitem_id: 'w2', reason: 'capacity_exhausted', next_action: 'wait_for_capacity' }));
- // A busy member is forked, never silently dropped; the binding owner keeps the reworked item.
- expect(computeReadySet(input({ members: [{ id: 'm1', role: 'member', busy: true }] }), 2).ready[0]).toMatchObject({ member_id: 'm1', forked: true });
+ // v2.4: a busy same-team specialist executes multiple workitems concurrently (`forked: false`), no ephemeral fork.
+ expect(computeReadySet(input({ members: [{ id: 'm1', role: 'member', busy: true }] }), 2).ready[0]).toMatchObject({ member_id: 'm1', forked: false });
  expect(computeReadySet(input({ members: [{ id: 'm1', role: 'member', busy: false }, { id: 'm2', role: 'member', busy: false }], preferred_member_by_workitem: { w2: 'm2' } }), 2).ready.find(candidate => candidate.workitem_id === 'w2')).toMatchObject({ member_id: 'm2', forked: false });
  expect(computeReadySet(input({ members: [] }), 2).skipped).toContainEqual(expect.objectContaining({ workitem_id: 'w1', reason: 'no_member', next_action: 'add_team_member' }));
  // Open bindings and active attempts are not dispatchable twice.
@@ -196,4 +196,63 @@ test('ready_set_dispatched is emitted only when the outcome changes', async () =
  const settled = (await events('ready_set_dispatched')).length;
  for (let i = 0; i < 3; i++) await dispatch();
  expect(await events('ready_set_dispatched')).toHaveLength(settled);
+});
+
+test('CJK bigram specialist matching routes Chinese titles to the matching specialist', () => {
+ const decision = computeReadySet(
+  input({
+   workitems: [
+    { id: 'cn-energy', title: '中国新能源储能系统成本与商业模式深度研究', revision: 1, state: 'ready', dependencies: [], accepted: false },
+   ],
+   members: [
+    { id: 'm-bio', role: 'member', busy: false, is_blank_slate: false, specialty_tags: ['生物制药', '临床试验'], skill_slugs: ['clinical-trial-design'] },
+    { id: 'm-energy', role: 'member', busy: false, is_blank_slate: false, specialty_tags: ['新能源储能', '电力市场'], skill_slugs: ['energy-storage-modeling'] },
+   ],
+  }),
+  2,
+ );
+ expect(decision.ready[0]).toMatchObject({ workitem_id: 'cn-energy', member_id: 'm-energy', forked: false });
+});
+
+test('allow_on_demand_hire creates unlimited blank-slate hires without stealing specialists or forking blank slates', () => {
+ // 1. Even with 0 existing workers, 4 parallel blank_slate tasks all schedule as on-demand hires
+ const fromZero = computeReadySet(
+  input({
+   allow_on_demand_hire: true,
+   members: [],
+   workitems: ['w1', 'w2', 'w3', 'w4'].map(id => ({
+    id,
+    title: `Research ${id}`,
+    revision: 1,
+    state: 'ready',
+    dependencies: [],
+    accepted: false,
+    meta: { assignment_mode: 'blank_slate' },
+   })),
+  }),
+  6,
+ );
+ expect(fromZero.ready).toHaveLength(4);
+ expect(fromZero.ready.every(c => c.hire_blank_slate === true && c.forked === false)).toBe(true);
+
+ // 2. Even if idle specialists AND an idle stale blank-slate row exist, `allow_on_demand_hire` ALWAYS hires fresh blank slates (never reuses stale blank slates or steals specialists)
+ const withSpecialistsOnly = computeReadySet(
+  input({
+   allow_on_demand_hire: true,
+   members: [
+    { id: 'm-bio', role: 'member', busy: false, is_blank_slate: false, roster_tier: 'core', specialty_tags: ['biology'], skill_slugs: ['bio-lab'] },
+    { id: 'm-fin', role: 'member', busy: false, is_blank_slate: false, roster_tier: 'core', specialty_tags: ['finance'], skill_slugs: ['fin-model'] },
+    { id: 'm-stale-blank', role: 'member', busy: false, is_blank_slate: true, roster_tier: 'reserve' },
+   ],
+   workitems: [
+    { id: 'b1', title: 'Quantum error correction', revision: 1, state: 'ready', dependencies: [], accepted: false, meta: { assignment_mode: 'blank_slate' } },
+    { id: 'b2', title: 'Medieval architecture', revision: 1, state: 'ready', dependencies: [], accepted: false, meta: { assignment_mode: 'blank_slate' } },
+    { id: 'b3', title: 'Marine acoustics', revision: 1, state: 'ready', dependencies: [], accepted: false, meta: { assignment_mode: 'blank_slate' } },
+    { id: 'a1', title: 'Astrophysics survey', revision: 1, state: 'ready', dependencies: [], accepted: false, meta: { assignment_mode: 'auto' } },
+   ],
+  }),
+  6,
+ );
+ expect(withSpecialistsOnly.ready).toHaveLength(4);
+ expect(withSpecialistsOnly.ready.every(c => c.hire_blank_slate === true && c.forked === false && c.member_id === '__hire_blank_slate__')).toBe(true);
 });

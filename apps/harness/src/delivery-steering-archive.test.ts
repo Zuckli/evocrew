@@ -481,7 +481,7 @@ describe('Integration: Bounded In-Session Rework, Live Steering, Scoped Broadcas
       ),
     ).rejects.toThrow('team_not_found');
 
-    // New project with auto team allocation creates a brand-new team, brand-new leader, and 3 fresh blank-slate workers!
+    // New project with auto team allocation creates a brand-new team with 1 fixed Leader and 0 pre-seeded blank-slate workers (hired on demand during dispatch)!
     const p2 = await intakePlaneProject(
       service,
       actor,
@@ -493,7 +493,6 @@ describe('Integration: Bounded In-Session Rework, Live Steering, Scoped Broadcas
 
     const p2Personas = await personas.listTeamPersonas('gov-lab', p2.team_id);
     const p2Workers = p2Personas.filter(m => m.role === 'member');
-    expect(p2Workers).toHaveLength(3);
-    expect(p2Workers.every(w => w.is_blank_slate && w.skills.length === 0)).toBe(true);
+    expect(p2Workers).toHaveLength(0);
   });
 });

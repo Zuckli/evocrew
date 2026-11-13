@@ -387,10 +387,18 @@ export async function settleLeaderAttempts(runtime: LeaderAttemptRuntime, option
     await runtime.onLeaderAttemptSettled?.(tenant, projectId, attemptId, mailboxInputIds, { status: 'applied' })
      .catch(err => console.error('onLeaderAttemptSettled failed:', err));
    } else if (leaderReplyRow || planKeptRow) {
+    const replyPayload = (leaderReplyRow?.payload ?? {}) as { mode?: unknown };
+    const replyMode = leaderReplyRow ? (typeof replyPayload.mode === 'string' ? replyPayload.mode : 'discussion') : 'plan_kept';
+    // Hard state-machine invariant: when zero live business workitems exist and no plan was proposed,
+    // `keep_current_plan` (nothing to keep!) and `reply_user(mode="plan_explanation")` (explaining a
+    // non-existent plan!) are strictly illegal — accepting them and consuming the mailbox would strand
+    // the project in a permanent `phase=planning, done=0/0, active=0` deadlock.
+    if (liveBizCount === 0 && (!leaderReplyRow || replyMode === 'plan_explanation')) {
+     throw new DomainError('leader_plan_proposal_missing');
+    }
     const latestProj = (await runtime.db.query('SELECT data FROM project_projections WHERE tenant_id=$1 AND id=$2', [tenant, projectId])).rows[0]?.data as ProjectProjection | undefined;
     const planDigest = String(latestProj?.plan_digest ?? '');
     const planRev = Number(latestProj?.plan_revision ?? 0);
-    const replyPayload = (leaderReplyRow?.payload ?? {}) as { mode?: unknown };
     await runtime.db.transaction(async c => {
      await appendEvent(c, a, projectId, 'leader_plan_applied', {
       attempt_id: attemptId,
@@ -403,7 +411,7 @@ export async function settleLeaderAttempts(runtime: LeaderAttemptRuntime, option
       holder: leader.holder,
       conversational_reply: Boolean(leaderReplyRow),
       plan_kept: Boolean(planKeptRow),
-      reply_mode: leaderReplyRow ? (typeof replyPayload.mode === 'string' ? replyPayload.mode : 'discussion') : 'plan_kept',
+      reply_mode: replyMode,
      });
     });
     await consumeMailbox(runtime.db, a, projectId, highwater);

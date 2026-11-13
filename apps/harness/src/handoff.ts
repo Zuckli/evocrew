@@ -23,6 +23,7 @@ import { listDecisionWindowAttachments, materializeConversationAttachmentsToProj
 import { provisionSandboxProject } from './sandbox-provision.js';
 import { sendProjectLeaderMessage } from './plane-intake.js';
 import { planAwaitsConfirmation } from './plan-gate.js';
+import { isReservedSystemWorkitem } from './leader/activation.js';
 import type { VerifiedObjectRef } from './assets/surface.js';
 import type { HarnessService } from './gateway.js';
 
@@ -411,7 +412,7 @@ export async function confirmDecision(
    await endSupersededHandoff(service, tenant, conflict);
   }
   // Mode decides the whole follow-up semantics (§6.4.1): an unconfirmed plan resumes in `planning` (no steering, no idle-out).
-  const business = (projData.workitems ?? []).filter(w => !String(w.id).startsWith('__') && w.state !== 'cancelled' && w.state !== 'superseded');
+  const business = (projData.workitems ?? []).filter(w => !isReservedSystemWorkitem(String(w.id)) && w.state !== 'cancelled' && w.state !== 'superseded');
   const confirmedRevision = Number(projData.plan_confirmed_revision ?? 0);
   const mode: HandoffMode = business.length === 0 || confirmedRevision === 0 ? 'planning' : 'in_progress_followup';
   const materialized = stagedAttachments.length

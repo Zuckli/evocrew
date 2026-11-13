@@ -14,7 +14,7 @@ export function hasUnpairedToolCalls(tree:SessionTree):boolean {
  // Only the active branch determines resumable context; abandoned branch calls are retained for audit.
  const byId=new Map(tree.entries.map(e=>[e.id,e]));const branch:Record<string,unknown>[]=[];let cursor=tree.active_leaf_id;
  while(cursor){const e=byId.get(cursor);if(!e)break;branch.unshift(e);cursor=e.parentId as string|null;}
- for(const e of branch){const m=e.message as {role?:string;toolCallId?:string;content?:{type?:string;id?:string}[]}|undefined;if(!m)continue;if(m.role==='assistant'&&Array.isArray(m.content))for(const c of m.content)if(c.type==='toolCall'&&c.id)calls.add(c.id);if(m.role==='toolResult'&&m.toolCallId)results.add(m.toolCallId);}
+ for(const e of branch){const m=e.message as {role?:string;stopReason?:string;toolCallId?:string;content?:{type?:string;id?:string}[]}|undefined;if(!m)continue;if(m.role==='assistant'&&m.stopReason!=='error'&&m.stopReason!=='aborted'&&Array.isArray(m.content))for(const c of m.content)if(c.type==='toolCall'&&c.id)calls.add(c.id);if(m.role==='toolResult'&&m.toolCallId)results.add(m.toolCallId);}
  return [...calls].some(c=>!results.has(c));
 }
 export function parseSnapshot(bytes:Uint8Array):SessionSnapshot {
