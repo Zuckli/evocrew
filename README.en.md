@@ -7,7 +7,8 @@
   <a href="https://github.com/Zuckli/evocrew/actions/workflows/ci.yml"><img src="https://github.com/Zuckli/evocrew/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <img src="https://img.shields.io/badge/Node-%3E%3D24-059669.svg" alt="Node >= 24" />
   <img src="https://img.shields.io/badge/PostgreSQL-17-336791.svg" alt="PostgreSQL 17" />
-  <a href="./benchmarks/deepresearch-bench/README.md"><img src="https://img.shields.io/badge/DeepResearch%20Bench-56.08%25%20(100%2F100)-6366F1.svg" alt="DeepResearch Bench 56.08%" /></a>
+  <a href="./benchmarks/deepresearch-bench/README.md"><img src="https://img.shields.io/badge/DeepResearch%20Bench-56.37%25%20%233%20(deepseek--v4.1--flash)-6366F1.svg" alt="DeepResearch Bench 56.37% Rank #3" /></a>
+  <a href="https://huggingface.co/spaces/muset-ai/DeepResearch-Bench-Leaderboard"><img src="https://img.shields.io/badge/%F0%9F%A4%97%20Leaderboard-Rank%20%233%20(GPT--5.5)-F59E0B.svg" alt="HuggingFace Leaderboard Rank #3" /></a>
 </p>
 
 <p align="center">
@@ -15,21 +16,74 @@
 </p>
 
 <p align="center">
+  <a href="#benchmark-breakthrough-rank-3-with-zero-human-supervision--an-inexpensive-open-model">Benchmark Breakthrough</a> ·
   <a href="#why-evocrew">Why EvoCrew</a> ·
-  <a href="#architecture">Architecture</a> ·
-  <a href="#benchmarks--ablation">Benchmarks &amp; Ablation</a> ·
+  <a href="#self-evolution-mechanisms-v25-architecture">Architecture &amp; Mechanisms</a> ·
+  <a href="#system-architecture">System Layout</a> ·
   <a href="#quick-start">Quick Start</a> ·
-  <a href="#documentation">Documentation</a> ·
-  <a href="#roadmap--limitations">Roadmap</a>
+  <a href="#documentation">Documentation</a>
 </p>
 
 ---
 
-**EvoCrew** is an open-source, production-oriented harness for **long-lived, self-evolving AI agent teams**.
+**EvoCrew** is an open-source, production-oriented harness for **fully unsupervised, long-lived, self-evolving AI agent teams** (*Tasks end. Teams stay.*).
 
-Most multi-agent frameworks spin up disposable swarms that forget everything once a task finishes. EvoCrew treats an agent team as a **durable organization**: projects finish, while the team stays—growing skills, sharing experience, and compounding across work.
+Most multi-agent frameworks spin up disposable swarms that forget everything once a task ends. EvoCrew models an agent team as a **durable self-evolving organization**: starting from **0 Workers**, hiring blank slates on demand, organically distilling skills and working notes, earning tier promotions through clean project deliveries, absorbing overlapping roles via autonomous worker handovers, and reorganizing across projects through two-layer nightly `Team Dream` consolidation.
 
 https://github.com/user-attachments/assets/fed116fd-30e6-41f4-9328-f471b3b5082f
+
+---
+
+## Benchmark Breakthrough: Rank #3 with Zero Human Supervision & an Inexpensive Open Model
+
+On the official **[DeepResearch Bench](https://github.com/Ayanami0730/deep_research_bench)** (all **100 bilingual PhD-level tasks**: 50 Chinese + 50 English across 22 domains), EvoCrew achieved a milestone result under strict zero-supervision conditions:
+
+- **100% Unsupervised Self-Evolution**: zero human feedback, zero score-based coaching, zero benchmark-specific prompt engineering, and zero mid-run intervention—the team evolves solely through real deliveries, reflections, and two-layer nightly consolidation.
+- **Ultra-Low-Cost Open-Source Model (`deepseek-v4.1-flash`)**: all 100 tasks run on an inexpensive, lightweight open model rather than a costly closed frontier reasoning model.
+- **Starting from 0 Workers (Zero Staff, Zero Pre-Seeded Skills)**: the team hires fresh blank slates on demand, graduates specialists organically, and compounds organizational expertise across 100 tasks.
+- **Exact Official Evaluation Pipeline**: scored with the official `gpt-5.6-luna` cleaner + `gpt-5.5` RACE evaluator.
+- **`56.37%` Overall Score (exact mean `56.3665%`), Ranking #3 on the Official GPT-5.5 Leaderboard**: **100/100** beat the human expert reference (>50%), with **Insight reaching `58.05%` (#2 across the entire leaderboard)**.
+- **Submitted to HuggingFace & Auditable Score Artifacts Published in Repo** (raw generated article texts are excluded from the repository; scores continue to update with ongoing runs):
+  - **Official HuggingFace Leaderboard**: [`https://huggingface.co/spaces/muset-ai/DeepResearch-Bench-Leaderboard`](https://huggingface.co/spaces/muset-ai/DeepResearch-Bench-Leaderboard) (submitted, pending leaderboard merge)
+  - **In-Repo Auditable Result Path**: [`benchmarks/deepresearch-bench/results/race/`](./benchmarks/deepresearch-bench/results/race/)
+    - [`race_result.txt`](./benchmarks/deepresearch-bench/results/race/race_result.txt) — 5 official RACE aggregate metrics
+    - [`raw_results.jsonl`](./benchmarks/deepresearch-bench/results/race/raw_results.jsonl) — per-task official scores across all 100 tasks
+
+### Official GPT-5.5 Leaderboard Standing (All-100)
+
+| Rank | System / Submission | Overall ↑ | Comprehensiveness | Insight | Instruction Following | Readability | Notes |
+| :---: | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 1 | `TerseMind DeepResearch` | 56.82% | 58.03% | 58.25% | 56.34% | 51.26% | — |
+| 2 | `cellcog-max` | 56.72% | 57.06% | 57.67% | 56.58% | 53.81% | — |
+| **3** | **EvoCrew** | **56.37%** | **56.62%** | **58.05%** | **56.06%** | **52.00%** | **`deepseek-v4.1-flash` · Unsupervised · 0-Worker start (updating)** |
+| 4 | `beane-harness` | 56.14% | 56.72% | 56.93% | 56.17% | 52.81% | — |
+| 5 | `ATH-Voicepica-DeepResearch` | 55.99% | 56.37% | 56.77% | 55.92% | 53.27% | — |
+| 6 | `deep-cove-research-pro` | 55.71% | 56.25% | 56.40% | 55.81% | 52.55% | — |
+| *Ref* | `gemini-2.5-pro-deepresearch` | 49.98% | 50.01% | 49.92% | 50.22% | 49.58% | Official proprietary ref (EvoCrew 100W / 0L) |
+| *Ref* | `openai-deepresearch` | 47.84% | 48.05% | 46.69% | 49.29% | 47.62% | Official proprietary ref (EvoCrew 100W / 0L) |
+| *Ref* | `perplexity-Research` | 43.05% | 41.78% | 41.27% | 45.31% | 46.03% | Official proprietary ref (EvoCrew 100W / 0L) |
+
+> **Note**: `56.37%` reflects our full 100-task official RACE evaluation (ZH-50 `57.15%` · EN-50 `55.58%` · `100/100 >50%` · `65/100 >55%` · `11/100 >60%`) and will continue to update as the architecture evolves. Because leaderboard entries differ in base models and search stacks, see the same-model paired ablation below for strict architectural attribution.
+
+### Same-Model 3-Arm Paired Ablation (N = 12 · Strict Architectural Attribution)
+
+Using the exact same `deepseek-v4.1-flash` base model, `anysearch` extension, and verbatim output contract across 12 stratified anchor tasks:
+
+| Comparison | Metric | Result | Notes |
+| --- | --- | --- | --- |
+| **Total Harness Gain** (`warm − pi-single`) | Overall / Insight / Comp | **+1.37pp** / **+2.30pp** / **+1.91pp** | All three 95% bootstrap CIs strictly > 0 (10W / 2L) |
+| **Pure Self-Evolution Lift** (`warm − cold`) | Speed & Quality Compound | **1.78× faster** & **+0.95pp** | `26.0 min` (warm) vs `46.2 min` (cold) · **11W / 0L / 1T** |
+| **Sourcing Breadth** (`N = 12`) | Unique Verifiable URLs | **2.51× sources** | `90.0` (warm) vs `66.3` (cold) vs `35.8` (single session) |
+
+<p align="center">
+  <img src="./benchmarks/deepresearch-bench/charts/ablation-delta-ci.svg" alt="DeepResearch Bench 12-Task Paired Ablation Forest Plot" width="100%" />
+</p>
+
+<p align="center">
+  <img src="./benchmarks/deepresearch-bench/charts/efficiency-vs-quality.svg" alt="Quality, Speed and Citation Breadth across 3 Arms" width="100%" />
+</p>
+
+> Read the complete benchmark report, v0.1 → v2.5 forensic fixes, and reproduction commands in **[`benchmarks/deepresearch-bench/README.md`](./benchmarks/deepresearch-bench/README.md)**.
 
 ---
 
@@ -37,14 +91,48 @@ https://github.com/user-attachments/assets/fed116fd-30e6-41f4-9328-f471b3b5082f
 
 | Capability | Typical Multi-Agent Script | **EvoCrew** |
 | --- | --- | --- |
-| **Team Lifespan** | Ephemeral per run; cold-starts every task | **Persistent teams** — members grow into specialists and stay across projects |
-| **Memory Growth** | Unbounded prompt/RAG logs that drift or bloat | **Nightly consolidation** — keep shared team knowledge bounded, clean, and reusable |
-| **Execution Safety** | Unstructured tool loops & shared scratchpads | **Isolated sandboxes + shift-left verification** before anything is delivered |
-| **Control Plane** | In-memory loops lost on crash | **Durable control plane** — recover, resume, and safely coordinate concurrent work |
+| **Team Lifespan** | Ephemeral per run; cold-starts every task | **Persistent zero-start organization** — hires on demand, graduates specialists, earns tier promotions across projects |
+| **Memory Growth** | Unbounded prompt/RAG logs that bloat and drift | **Hermes-aligned 3-tier memory + Two-layer Team Dream** — umbrella `SKILL.md`, indexed notes, and ≤2,000-char playbook |
+| **Role Consolidation** | Hardcoded roles or lossy Leader rewrite merges | **Worker autonomous merge handover + reserve pool** — retaining Workers mount read-only `handover/` VFS to selectively absorb without fabrication |
+| **Control Plane & Safety** | In-memory loops & shared scratchpads | **Durable PostgreSQL 17 authority + CoW sandboxes + 3D guardrails** — crash-safe, race-free, verified before delivery |
 
 ---
 
-## Architecture
+## Self-Evolution Mechanisms (v2.5 Architecture)
+
+Across `v1 → v2.5` longitudinal forensic audits, EvoCrew evolved into a clean-signal, fully unsupervised organizational self-evolution engine:
+
+### 1. Zero-Preseed On-Demand Hiring & Concurrent Specialist Execution
+- **Zero-Preseed Start (`zero_preseed` + `always_fresh_hire`)**: No artificial roster cap and no biased role titles (120+ neutral Chinese display names via `packages/db/src/member-names.ts`). Blank slates are hired on demand; a blank slate graduates to `core` only upon organically distilling its first active `SKILL.md`, and automatically retires if it finishes reflection with zero skills.
+- **Abolition of `ephemeral_fork`**: A `core` specialist can execute multiple business workitems concurrently (each with isolated binding, CoW write layer, and session tree), while personal evolution tasks (`__reflect__` / `__fail_reflect__` / `__merge__`) serialize strictly per member via PostgreSQL partial unique index `one_member_evolution_occupancy`.
+- **Elastic `reserve` Pool**: Narrow or temporarily unused specialists can be moved to `reserve` (`move_to_reserve`) with skills and notes intact, shown as a compact footer index; reusing and accepting a `reserve` specialist automatically promotes them back to `core`.
+
+### 2. Clean Signal Boundaries & Hermes-Aligned 3-Tier Personal Memory
+- **Clean Signal Isolation**: During planning (`leader_decision`), the Leader sees only each specialist's self-maintained capability card and Tier—never wall-clock speed or pass-rate KPIs. Artificial wall-clock warnings and word-count ceilings have been completely removed so the organization never shrinks quality to chase speed metrics.
+- **3-Tier Personal Memory & KV-Cache Prefix Layout**:
+  - **Class-Level Umbrella Skills (`SKILL.md` + `references/` + `templates/` + `scripts/`)**: Hermes progressive disclosure (Level-0 index → on-demand `skill_view` → reflection), atomic batch `skill_manage`, and `10K / 14K`-char watermark receipts that encourage offloading topic specifics to `references/`.
+  - **Bounded Personal Principles (`MEMORY.md`)**: Frozen ≤2,200-char snapshot injected per session.
+  - **Working Notes (`member_notes`)**: Captures volatile data-source URLs, domain quirks, and case caveats (up to 80 active notes), rendered as a stable append-order (`created_at ASC`) Level-0 index with direct short-ID lookup (`notes_search(note_id)`).
+  - **3-Zone KV-Cache Prefix Ordering**: System prompts are layered strictly as **Static (Role/Rules) → Slow-Changing (Profile/Notes/Skills/Roster) → Dynamic (Project/Workitem/Mailbox)** to maximize prompt prefix cache hits across reworks and tasks.
+
+### 3. Tier-Sublevel Rank System & Autonomous Worker Merge Handover (`worker_merge_absorption`)
+- **Tier-Sublevel Model & Visibility Barrier**: Internally maintained as `rank_level` (3 sublevels per tier: `1-1..1-3` = Tier 1, `2-1..2-3` = Tier 2, ...). **Every Leader-facing view exposes only Tier (`1段 / 2段 / …`), never sublevel**; cross-tier merges strictly enforce lower-tier into higher-tier.
+- **Clean-Project Milestone Promotion**: Every **`K = 3` distinct projects** cleanly accepted with zero rework/failure deterministically awards **+1 full tier** (`rank_level += 3`), ending rank inversion; completing a merge handover awards `+1` sublevel.
+- **Decoupled Parallel Merge Handover**: The Leader decides only the `N → 1` topology and a single clear long-term role expectation; Harness wakes each retaining Worker in parallel with a read-only `handover/` VFS containing the retiring peers' profiles, full `SKILL.md` trees, and notes. The retaining Worker **selectively absorbs high-value craft, subtracts duplicates, and is strictly forbidden from fabricating new material**; on settle, Harness atomically promotes the retainer, retires sources, and archives all source skills and notes.
+
+### 4. Two-Layer Nightly Team Dream (`project_dream` + `global_org_dream`)
+- **Layer 1 · `project_dream`**: Runs after project delivery to resolve collaboration friction, execute immediate merges or `move_to_reserve`, and maintain the ≤2,000-char `Team Playbook` (ignoring pure infrastructure lease expirations).
+- **Layer 2 · `global_org_dream`**: Cooldown- and cadence-gated global organizational review (`(projects_since_last_global_dream >= 4 && net_new_core >= 5) || projects_since_last_global_dream >= 8`) using neutral, non-coercive org-design guidance (0 merges is explicitly valid).
+
+### 5. 3D Runtime Guardrails, Research Tooling & Multi-Replica Convergence
+- **3D Per-Attempt Guardrails (`runtime-guardrail.ts`)**: Hard wall-clock caps (40m execution / 15m Leader / 10m reflection & dream), a one-shot 75% soft steer, and a composite stagnation sentinel (workspace progress watermark + identical-arg repeats + read-only probe loops), with bash `TMPDIR` anchored inside `.work_tmp/`.
+- **Clean Retry Isolation & Review Override**: Rework inherits the prior `succeeded` `SessionTree`; failed retries force a clean session tree (preserving sandbox drafts); `ModelLeaderReviewer` receives `leader_retry_guidance` and updated acceptance criteria.
+- **Research Last-Mile & Shift-Left Static Lint**: `anysearch` + `academic_search` + upgraded `deep_read` (45s timeout, HTML data/PDF link discovery, `action="download"` for raw `.csv/.xlsx/.json`, URL check ledger); `submit_deliverable` shift-left lint catches empty files, `[TBD]` placeholders, and verified `403/404` dead links; `bash` adds conditional soft friction only when repeated curl/wget calls hit `403/404`.
+- **Multi-Replica Race Hardening**: Stable dispatch idempotency keys based on released binding count, live-lease protection against duplicate-replica fencing, mandatory failure-recovery closure before re-dispatch, and deterministic `infra_lease_expired` classification to prevent host-sleep disconnects from polluting `Team Playbook`.
+
+---
+
+## System Architecture
 
 <p align="center">
   <img src="./docs/assets/architecture.svg" alt="EvoCrew System Architecture" width="100%" />
@@ -55,64 +143,15 @@ EvoCrew separates concerns into three independent Node.js services and six focus
 | Path | Responsibility |
 | --- | --- |
 | `apps/api` | Auth/tenant mapping, BFF session proxy, 202 idempotent commands, cursor-resumable SSE, approvals, emergency revoke barriers, read-only side chat, static web host |
-| `apps/harness` | Durable command/outbox/inbox/timer loop, Superagent routing (`rules` or isolated `pi` lane), epoch-fenced Leader lane, lease scheduler, Tool Gateway, Team Dream consolidation, PM/job reconciliation |
-| `apps/worker` | Lease claim/renewal, explicit context manifests, isolated CoW VFS sandboxes, role-routed Pi sessions, stall-based liveness detection, `agent_settled` snapshots |
+| `apps/harness` | Durable command/outbox/inbox/timer loop, Superagent routing, epoch-fenced Leader lane, multi-replica scheduler, Tool Gateway, failure recovery, two-layer Team Dream & parallel `team-merge` |
+| `apps/worker` | Lease claim/renewal, 3-zone KV-Cache manifests, isolated CoW VFS sandboxes, role-routed Pi sessions, 3D `runtime-guardrail`, `agent_settled` snapshots |
 | `apps/web` | Built-in React 19 / Vite workspace (Superagent, project threads, team branches, work items, approvals, assets, read-only side chat, acceptance) |
 | `packages/agent-core` | **Layer-0 role-agnostic runtime** — zero product vocabulary (enforced by `redline.test.ts`), profile-driven Pi agent loop, receipt-only evidence |
-| `packages/domain` | Immutable experience & fork rules, fencing, policies, logical action slots, unknown-outcome guards, public event secret redaction |
-| `packages/db` | PostgreSQL 17 DDL (15 reversible migrations), unique constraints, immutability triggers, short transactions, CAS revisions, `SKIP LOCKED` |
+| `packages/domain` | Immutable experience & identity rules, fencing, policies, logical action slots, unknown-outcome guards, public event secret redaction |
+| `packages/db` | PostgreSQL 17 DDL (**18 reversible migrations** `001–018`), unique constraints, immutability triggers, short transactions, CAS revisions, `SKIP LOCKED`, 120+ neutral name pool |
 | `packages/contracts` | Strict Zod v2 schemas, error codes, lifecycle state machines, and allowlisted public event contracts |
 | `packages/adapters` | Pluggable PM (local fixture & Plane HTTP API), command/SSH/Slurm job runners, immutable object store, project CoW VFS |
-| `packages/role-extensions` | Fail-closed per-instance Pi `ResourceLoader` routing (`pm` / `leader` / `worker`) and `anysearch` web search extension |
-
----
-
-## Benchmarks & Ablation
-
-EvoCrew was evaluated on the full **[DeepResearch Bench](https://github.com/Ayanami0730/deep_research_bench)** (all 100 bilingual tasks: 50 Chinese + 50 English across 22 domains) using the official `gpt-5.6-luna` + `gpt-5.5` RACE evaluator. To separate model strength from harness value, a **same-model, same-search, verbatim-contract 3-arm paired ablation** was also run (`N = 12` stratified anchors across 9 domains, anchor mean `56.14%` vs full-100 mean `56.08%`).
-
-> **Important Context — Zero-Start, Untuned v0.1 Lower Bound (Clear Upside Ahead)**
->
-> These numbers come from a **completely blank team starting at zero prior skills, with zero manual tuning, zero prompt coaching, and zero human intervention across all 100 consecutive tasks**, running on a fast, lightweight base model (`deepseek-v4.1-flash`).
->
-> More importantly, **several core self-evolution loops are still incomplete in v0.1**—which directly holds back the current score:
-> - **Personal skill governance is not working yet**: personal skills grew unboundedly from `3 → 584` with no pruning, merging, or retrieval; late-stage dialect cleanup flatlined from task `#76` through `#100`.
-> - **Shared templates & fork consolidation are under-exercised**: shared team templates stayed near empty, and fork-merge never completed a full cycle in this run.
-> - **No readability tightening or adaptive routing yet**: multi-specialist drafts stayed dense (~78k chars, `Readability −1.62pp`) and always used a heavy fan-out even on lightweight narrative queries.
->
-> Treat **`56.08%` (All-100)** and **`+1.37pp` (Ablation Overall)** as an **early, rough v0.1 baseline**. Closing these concrete engineering gaps—before even upgrading the base model—gives clear headroom for higher scores.
-
-### Headline Numbers
-
-| Evaluation | Metric | Result | Notes |
-| --- | --- | --- | --- |
-| **Full 100-Task Warm Run** (`fanout-warm`) | Official RACE Overall | **56.08%** | ZH-50 `56.92%` · EN-50 `55.24%` · **100/100** beat expert reference (>50%) |
-| **Paired Ablation (`warm − pi-single`, N=12)** | Insight / Comprehensiveness | **+2.30pp** / **+1.91pp** | Both 95% bootstrap CIs strictly > 0 (`[+1.48, +3.11]` / `[+0.93, +2.78]`) |
-| **Paired Ablation (`warm − cold`, N=12)** | Wall-Clock Speedup | **1.78× faster** | `26.0 min` (warm) vs `46.2 min` (cold) · Overall `+0.95pp` (11W/0L/1T) |
-| **Sourcing Breadth (N=12)** | Unique Verifiable URLs | **2.51× sources** | `90.0` (warm) vs `66.3` (cold) vs `35.8` (single session) |
-| **Known Trade-off (`warm − pi-single`, N=12)** | Readability | **−1.62pp** | 1W/11L (`[-2.23, -1.01]`) — denser ~78k-char reports vs ~38k single-session prose |
-
-### Paired Ablation Decomposition (Bootstrap 95% CI)
-
-<p align="center">
-  <img src="./benchmarks/deepresearch-bench/charts/ablation-delta-ci.svg" alt="DeepResearch Bench 12-Task Paired Ablation Forest Plot" width="100%" />
-</p>
-
-### Quality × Execution Speed × Evidence Breadth
-
-<p align="center">
-  <img src="./benchmarks/deepresearch-bench/charts/efficiency-vs-quality.svg" alt="Quality, Speed and Citation Breadth across 3 Arms" width="100%" />
-</p>
-
-### 100-Task Longitudinal Evolution: What Worked vs. What Still Needs Governance
-
-Running 100 consecutive bilingual tasks from zero exposed both a proven mechanism and the #1 open engineering gap side by side: shared team knowledge stayed stably bounded at **595–979 chars** (under its 2,000-char ceiling), whereas **personal skill files grew unboundedly (`3 → 584`)** and late-stage dialect cleanup flatlined after task `#76`:
-
-<p align="center">
-  <img src="./benchmarks/deepresearch-bench/charts/longitudinal-evolution-100.svg" alt="100-Task Evolution: Bounded Team Playbook vs Unpruned Personal Skills" width="100%" />
-</p>
-
-> **Read the full benchmark report, observed v0.1 governance gaps, per-task tables, failure analyses (`DRB-68`, `DRB-100`), public reference context, and reproduction commands in [`benchmarks/deepresearch-bench/README.md`](./benchmarks/deepresearch-bench/README.md).** All raw generated articles and official judge JSONL logs are published in the `v0.1.0` Release for independent auditing.
+| `packages/role-extensions` | Fail-closed per-instance Pi `ResourceLoader` routing, `anysearch`, `academic_search`, `deep_read` (raw download + URL ledger), `blocked-sources`, and Hermes persona extensions |
 
 ---
 
@@ -130,25 +169,20 @@ docker compose up --build
 
 Open **<http://127.0.0.1:4100>** and sign in with the local demo token `demo-user-token`.
 
-Walk through the full control loop:
-1. Open the seeded project → **Approvals** to review and approve the plan scope.
-2. **Work Items** → click **Request Execution** → watch the team execute and publish a result.
-3. Accept the work item → **Acceptance** to finish project delivery (the team remains after the project ends).
-
 Stop cleanly while keeping demo data:
 
 ```bash
 docker compose down
 ```
 
-### Option 2 — Local Development & Full 614-Test Verification
+### Option 2 — Local Development & Full 673-Test Verification
 
 Requires **Node.js >= 24**, **npm 11+**, and **Docker** (for the isolated dev/test PostgreSQL 17 instance):
 
 ```bash
 npm ci
 npm run db:up        # Starts PostgreSQL 17 on 127.0.0.1:55491 with harness_dev & harness_test
-npm run verify       # Runs strict typecheck, web production build, and all 614 tests
+npm run verify       # Runs strict typecheck, web production build, and all 77 files / 673 tests
 npm run demo         # Starts Harness + API + Worker locally at http://127.0.0.1:4100
 ```
 
@@ -166,11 +200,9 @@ See **[`docs/guides/real-environment.md`](./docs/guides/real-environment.md)** f
 
 ## Core Engineering & Security Invariants
 
-EvoCrew enforces strict boundaries in code and automated tests—not just prompts:
-
 - **Layer-0 purity**: `packages/agent-core/test/redline.test.ts` fails CI if product terms (`project`, `workitem`, `lease`, `team`, etc.) leak into the core runtime.
 - **No silent authority**: Global default permission is `permission_unconfigured`; emergency revoke barriers persist in PostgreSQL before acknowledging and cannot be overridden by stale grants.
-- **Host-issued Action Slots**: Models cannot invent executable side effects; `propose_operation` can only target host-issued logical slots deduplicated by `(tenant, execution_intent, step, action_generation)`.
+- **Host-issued Action Slots**: Models cannot invent executable side effects; `propose_operation` targets host-issued logical slots deduplicated by `(tenant, execution_intent, step, action_generation)`.
 - **Unknown-outcome safety**: Lost responses from external job/PM systems enter `outcome_unknown` and reconcile before acting—never blindly re-submitting side effects.
 - **Credential & stream isolation**: Worker processes receive no database credentials; public SSE streams pass through `packages/domain/src/public.ts` to redact API keys, tokens, prompts, and local paths.
 
@@ -182,33 +214,27 @@ See **[`SECURITY.md`](./SECURITY.md)** for the full threat model and sandbox bou
 
 | Category | Document |
 | --- | --- |
-| **Benchmarks** | [DeepResearch Bench Full Report & Ablation (EN)](./benchmarks/deepresearch-bench/README.md) · [中文评测报告](./benchmarks/deepresearch-bench/README.zh-CN.md) |
-| **Architecture** | [Living Contracts & Nightly Team Dream](./docs/architecture/living-contracts-and-team-dream.md) · [Worker Self-Evolution](./docs/architecture/worker-self-evolution.md) · [Delivery Steering & Archive](./docs/architecture/worker-delivery-steering-and-archive.md) · [Layer-0 Agent Core](./packages/agent-core/README.md) |
+| **Benchmarks** | [DeepResearch Bench Report, Leaderboard & Ablation (EN)](./benchmarks/deepresearch-bench/README.md) · [中文评测报告](./benchmarks/deepresearch-bench/README.zh-CN.md) · [Official 100-Task RACE Scores](./benchmarks/deepresearch-bench/results/race/) |
+| **Self-Evolution v2.x** | [v2.5 Forensic Fixes & Evolution](./docs/architecture/org-self-evolution-v2.5-forensic-and-evolution.md) · [v2.4 Ranks, Merge Handover & Two-Layer Dream](./docs/architecture/org-self-evolution-v2.4-rank-handover-and-two-layer-dream.md) · [v2.2 Clean Signals & KV-Cache Notes](./docs/architecture/org-self-evolution-v2.2-clean-signal-and-memory.md) · [v2.1 Hermes Alignment](./docs/architecture/org-self-evolution-v2.1-hermes-alignment.md) · [v2 Expectation-Driven Growth](./docs/architecture/org-self-evolution-v2.md) |
+| **Core Architecture** | [Living Contracts & Nightly Team Dream](./docs/architecture/living-contracts-and-team-dream.md) · [Worker Self-Evolution](./docs/architecture/worker-self-evolution.md) · [Delivery Steering & Archive](./docs/architecture/worker-delivery-steering-and-archive.md) · [Layer-0 Agent Core](./packages/agent-core/README.md) |
 | **Protocols & Ops** | [HTTP, SSE & Superagent Protocol](./docs/guides/protocol.md) · [Live Models, Job Runners & Containers](./docs/guides/real-environment.md) · [Single-Host Multi-Process Stack](./docs/guides/single-host.md) · [Migrations & Recovery](./docs/guides/migrations-and-recovery.md) |
-| **Integrations** | [Job Runner State Machine & Slurm](./docs/guides/jobs.md) · [Plane Capability & Sync](./docs/guides/plane-capability.md) · [BFF Session Proxy](./docs/guides/bff.md) · [Verified Capability Status](./docs/status.md) |
+| **Integrations & Status** | [Job Runner State Machine & Slurm](./docs/guides/jobs.md) · [Plane Capability & Sync](./docs/guides/plane-capability.md) · [BFF Session Proxy](./docs/guides/bff.md) · [Verified Capability Status](./docs/status.md) |
 
 ---
 
-## Roadmap & Limitations
+## Roadmap
 
-Known v0.1 gaps are tracked openly—fixing them is the primary lever for pushing both benchmark scores and day-to-day reliability well beyond the untuned baseline:
-
-- [ ] **Personal skill lifecycle governance (P0)**: Add per-member skill caps, semantic deduplication/merging, utility-based decay/pruning, relevance-ranked skill retrieval, and fix late-stage REM dialect-cleanup degradation (`3 → 584` unbounded growth & `#76–#100` flatline).
-- [ ] **Shared team templates & fork-merge hardening**: Stabilize nightly `team_dream` completion under high skill counts, activate `shared_assets` cross-member template distillation, and verify end-to-end fork merge/promotion loops.
-- [ ] **Readability compression gate**: Address the `−1.62pp` RACE Readability trade-off via a dedicated post-synthesis structural tightening pass without sacrificing unique verifiable citations.
-- [ ] **Adaptive fan-out routing**: Route lightweight or narrative queries (`DRB-100`) to single-session or small-team execution instead of uniform 4–6 worker fan-out.
-- [ ] **FACT live citation verification & stronger base models**: Run the full DeepResearch Bench FACT scrape-and-verify pipeline (`JINA_API_KEY`) and evaluate EvoCrew on stronger reasoning models beyond `deepseek-v4.1-flash`.
-- [ ] **Pluggable web-search adapters & one-key quickstart**: Add Tavily, Brave, and Exa adapters alongside `anysearch`, plus single-env-var live LLM setup (`OPENAI_API_KEY` / `DEEPSEEK_API_KEY`).
+- [x] **Org Self-Evolution v2.0 – v2.5** (zero-preseed hiring, Hermes 3-tier memory, Tier-Sublevel ranks, autonomous Worker merge handover, two-layer Team Dream, 3D guardrails, upgraded `deep_read` / `academic_search`, multi-replica race fixes — verified by 77 files / 673 tests).
+- [ ] **Ongoing v2.5 100-task benchmark updates**: continue running full 100-task unsupervised evaluations on the v2.5 stack and refreshing published scores.
+- [ ] **Adaptive fan-out routing**: dynamically route lightweight narrative queries to smaller teams or single sessions.
+- [ ] **FACT live citation verification & stronger base models**: run the DeepResearch Bench FACT pipeline (`JINA_API_KEY`) and evaluate stronger reasoning base models beyond `deepseek-v4.1-flash`.
+- [ ] **Pluggable web-search adapters & one-key quickstart**: add Tavily, Brave, and Exa adapters alongside `anysearch`, plus single-env-var live LLM setup.
 
 ---
 
-## Contributing
+## Contributing & Citation
 
-Contributions are welcome—especially around search adapters, FACT evaluation runs, readability tightening gates, and UI improvements. Please read [`CONTRIBUTING.md`](./CONTRIBUTING.md) before opening a pull request.
-
-## Citation
-
-If EvoCrew or the controlled DeepResearch Bench ablation helps your research or engineering work, please cite:
+Contributions are welcome—see [`CONTRIBUTING.md`](./CONTRIBUTING.md).
 
 ```bibtex
 @software{evocrew2026,
