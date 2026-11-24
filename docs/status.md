@@ -17,7 +17,7 @@
 
 - **脚本路径**：`npm run e2e:closure`（真 PG + 真 HTTP + 真模型）→ 规划 / 派发 / 执行 / 验收全链路闭环。
 - **DeepResearch Bench 100 题官方 GPT-5.5 评测**：
-  - 全量 100 题成绩（无人工反馈监督、`deepseek-v4.1-flash`、从 0 个 Worker 起步）：**`56.37%`**（精确均值 `56.3665%`；Comp `56.62%` / Insight **`58.05%`** / Inst `56.06%` / Read `52.00%`；100/100 >50%），排名官方 GPT-5.5 榜单 **第 3**，可审计结果见 [`benchmarks/deepresearch-bench/results/race/`](../benchmarks/deepresearch-bench/results/race/)。
+  - 全量 100 题成绩（评测全程零人工介入、`deepseek-v4.1-flash`、从 0 个 Worker 起步）：**`56.37%`**（精确均值 `56.3665%`；Comp `56.62%` / Insight **`58.05%`** / Inst `56.06%` / Read `52.00%`；100/100 >50%），排名官方 GPT-5.5 榜单 **第 3**，可审计结果见 [`benchmarks/deepresearch-bench/results/race/`](../benchmarks/deepresearch-bench/results/race/)。
   - 12 题同底座三臂配对消融：Overall `+1.37pp`、Insight `+2.30pp`、热团队 `1.78×` 提速、`2.51×` 独立 URL。
 
 ## 3. 接口与鉴权

@@ -6,11 +6,11 @@ This directory contains EvoCrew's complete, auditable evaluation on the official
 1. **Official All-100 Evaluation (continuously updated)**: **`56.37%`** (exact mean `56.3665%`), ranking **#3** on the official **[DeepResearch Bench Leaderboard (GPT-5.5)](https://huggingface.co/spaces/muset-ai/DeepResearch-Bench-Leaderboard)**;
 2. **Same-Model 3-Arm Paired Ablation (`N = 12`)**: isolates multi-agent orchestration and cross-project self-evolution gains from base-model capability.
 
-> **Key Milestone — Fully Unsupervised Self-Evolving Team × Ultra-Low-Cost Open Model × Starting from 0 Workers**
+> **Key Milestone — Zero-Supervision Benchmark Run × Growing from 0 Workers Starting at Task #1 × Ultra-Low-Cost Open Model**
 >
-> - **Zero Human Feedback Supervision**: no human labels, no score feedback loops, no benchmark-specific prompt tuning, and no mid-run human steering—the team evolves solely from project execution, objective collaboration signals, worker reflections, and two-layer Team Dream consolidation.
-> - **Ultra-Low-Cost Open-Source Base Model**: every task runs on the lightweight, inexpensive open model **`deepseek-v4.1-flash`** rather than an expensive closed frontier reasoning model.
-> - **Starting from 0 Workers (Zero Pre-Seeded Staff or Skills)**: the team hires fresh blank slates on demand, organically distills `SKILL.md` skills and working notes, promotes specialists across projects, and reorganizes itself autonomously.
+> - **Zero Human Supervision During Evaluation**: EvoCrew natively supports full human-in-the-loop approvals, steering, and acceptance in production; for this 100-task benchmark, we intentionally turned off all human intervention—no human labels, no score feedback loops, no benchmark-specific prompt tuning, and no mid-run steering—so the team evolved solely from project execution, objective collaboration signals, worker reflections, and two-layer Team Dream consolidation.
+> - **Growing from 0 Workers Starting at Task #1**: zero pre-seeded staff and zero prior skills; starting from the very first task, the team hired fresh blank slates on demand, organically distilled `SKILL.md` skills and working notes, promoted specialists across projects, and reorganized itself autonomously.
+> - **Ultra-Low-Cost Open-Source Base Model**: every task ran on the lightweight, inexpensive open model **`deepseek-v4.1-flash`** rather than an expensive closed frontier reasoning model.
 > - **100% Official Evaluation Pipeline**: evaluated with the exact official DeepResearch Bench judge stack (`gpt-5.6-luna` cleaner + `gpt-5.5` RACE judge, `MAX_OUTPUT_TOKENS=64000`).
 > - **Submitted to Official HuggingFace Leaderboard + Full Auditable Score Trails in Repo**:
 >   - Official HuggingFace Leaderboard: [`muset-ai/DeepResearch-Bench-Leaderboard`](https://huggingface.co/spaces/muset-ai/DeepResearch-Bench-Leaderboard) (submitted, pending leaderboard merge)
@@ -25,7 +25,7 @@ This directory contains EvoCrew's complete, auditable evaluation on the official
 | **Benchmark** | [DeepResearch Bench](https://github.com/Ayanami0730/deep_research_bench) — All 100 queries (50 ZH `#1–#50`, 50 EN `#51–#100`, 22 domains) |
 | **Base Model** | **`deepseek-v4.1-flash`** via LiteLLM (inexpensive open-source model; identical across all ablation arms) |
 | **Starting Roster** | **0 Workers (zero pre-seeded staff, zero prior skills)** — organically hired, graduated, and reorganized on demand |
-| **Human Supervision / Tuning** | **Zero** — fully unsupervised self-evolution, zero task-specific coaching, zero mid-run intervention |
+| **Human Supervision During Eval** | **Zero** — all human feedback, task-specific coaching, and mid-run intervention disabled during benchmark evaluation |
 | **Official Judge Pipeline** | Identical to official leaderboard: `gpt-5.6-luna` cleaner + `gpt-5.5` RACE judge (`MAX_OUTPUT_TOKENS=64000`) |
 | **Official Leaderboard** | [HuggingFace · `muset-ai/DeepResearch-Bench-Leaderboard`](https://huggingface.co/spaces/muset-ai/DeepResearch-Bench-Leaderboard) |
 | **Auditable Result Paths** | [`results/race/`](./results/race/) (`race_result.txt` / `raw_results.jsonl`, excluding raw article text) & [`results/`](./results/) (12-task same-model paired ablation) |
@@ -54,7 +54,7 @@ Compared against all public entries on the official [DeepResearch Bench Leaderbo
 | :---: | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | 1 | `TerseMind DeepResearch` | 56.82 | 58.03 | 58.25 | 56.34 | 51.26 | — |
 | 2 | `cellcog-max` | 56.72 | 57.06 | 57.67 | 56.58 | 53.81 | — |
-| **3** | **EvoCrew** | **56.37** | **56.62** | **58.05** | **56.06** | **52.00** | **`deepseek-v4.1-flash` · Unsupervised · 0-Worker start (pending merge)** |
+| **3** | **EvoCrew** | **56.37** | **56.62** | **58.05** | **56.06** | **52.00** | **`deepseek-v4.1-flash` · Zero-supervision eval · 0-Worker start (pending merge)** |
 | 4 | `beane-harness` | 56.14 | 56.72 | 56.93 | 56.17 | 52.81 | — |
 | 5 | `ATH-Voicepica-DeepResearch` | 55.99 | 56.37 | 56.77 | 55.92 | 53.27 | — |
 | 6 | `deep-cove-research-pro` | 55.71 | 56.25 | 56.40 | 55.81 | 52.55 | — |
@@ -67,7 +67,7 @@ Compared against all public entries on the official [DeepResearch Bench Leaderbo
 | *Ref* | `perplexity-Research` | 43.05 | 41.78 | 41.27 | 45.31 | 46.03 | Official proprietary baseline (EvoCrew 100W / 0L) |
 | *Ref* | `grok-deeper-search` | 41.22 | 39.65 | 38.12 | 44.62 | 45.72 | Official proprietary baseline (EvoCrew 100W / 0L) |
 
-Even on the inexpensive `deepseek-v4.1-flash` base model, EvoCrew achieves **58.05% Insight** (#2 across the entire leaderboard, ahead of `cellcog-max` at `57.67%` and `beane-harness` at `56.93%`), demonstrating the analytical depth compounded by parallel specialist fan-out and unsupervised team evolution.
+Even on the inexpensive `deepseek-v4.1-flash` base model, EvoCrew achieves **58.05% Insight** (#2 across the entire leaderboard, ahead of `cellcog-max` at `57.67%` and `beane-harness` at `56.93%`), demonstrating the analytical depth compounded by parallel specialist fan-out and cross-project team self-evolution—even with zero human feedback during the benchmark run.
 
 ---
 

@@ -22,7 +22,7 @@
   <rect x="0.5" y="0.5" width="1119" height="549" rx="14" fill="#FFFFFF" stroke="#E2E8F0"/>
 
   <!-- Title -->
-  <text x="28" y="36" font-size="18" font-weight="700" fill="#0F172A">EvoCrew Architecture (v0.2 / Org Self-Evolution v2.5) — Unsupervised Self-Evolving Agent Organization</text>
+  <text x="28" y="36" font-size="18" font-weight="700" fill="#0F172A">EvoCrew Architecture (v0.2 / Org Self-Evolution v2.5) — Durable Self-Evolving Agent Organization</text>
   <text x="28" y="57" font-size="12.5" fill="#475569">Zero-preseed hiring · Tier-Sublevel ranks · Autonomous Worker merge handover · Two-layer Team Dream · 3D Runtime Guardrails</text>
 
   <!-- Column 1: Entry & API -->

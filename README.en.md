@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="#benchmark-breakthrough-rank-3-with-zero-human-supervision--an-inexpensive-open-model">Benchmark Breakthrough</a> ·
+  <a href="#benchmark-breakthrough-rank-3-growing-from-0-workers-on-task-1-in-zero-supervision-eval">Benchmark Breakthrough</a> ·
   <a href="#why-evocrew">Why EvoCrew</a> ·
   <a href="#self-evolution-mechanisms-v25-architecture">Architecture &amp; Mechanisms</a> ·
   <a href="#system-architecture">System Layout</a> ·
@@ -26,7 +26,7 @@
 
 ---
 
-**EvoCrew** is an open-source, production-oriented harness for **fully unsupervised, long-lived, self-evolving AI agent teams** (*Tasks end. Teams stay.*).
+**EvoCrew** is an open-source, production-oriented harness for **long-lived, self-evolving AI agent teams** (*Tasks end. Teams stay.*), built with **explicit human-in-the-loop plan approvals, steering, acceptance, and emergency revoke barriers** for real-world governance.
 
 Most multi-agent frameworks spin up disposable swarms that forget everything once a task ends. EvoCrew models an agent team as a **durable self-evolving organization**: starting from **0 Workers**, hiring blank slates on demand, organically distilling skills and working notes, earning tier promotions through clean project deliveries, absorbing overlapping roles via autonomous worker handovers, and reorganizing across projects through two-layer nightly `Team Dream` consolidation.
 
@@ -34,15 +34,15 @@ https://github.com/user-attachments/assets/fed116fd-30e6-41f4-9328-f471b3b5082f
 
 ---
 
-## Benchmark Breakthrough: Rank #3 with Zero Human Supervision & an Inexpensive Open Model
+## Benchmark Breakthrough: Rank #3 Growing from 0 Workers on Task 1 in Zero-Supervision Eval
 
-On the official **[DeepResearch Bench](https://github.com/Ayanami0730/deep_research_bench)** (all **100 bilingual PhD-level tasks**: 50 Chinese + 50 English across 22 domains), EvoCrew achieved a milestone result under strict zero-supervision conditions:
+In production, EvoCrew ships full human-in-the-loop approval, steering, and acceptance workflows so humans can continuously guide the team. To stress-test pure organizational self-evolution on the official **[DeepResearch Bench](https://github.com/Ayanami0730/deep_research_bench)** (all **100 bilingual PhD-level tasks**: 50 Chinese + 50 English across 22 domains), we **intentionally disabled all human feedback and mid-run intervention, letting a 0-Worker team grow entirely from scratch starting from Task #1**:
 
-- **100% Unsupervised Self-Evolution**: zero human feedback, zero score-based coaching, zero benchmark-specific prompt engineering, and zero mid-run intervention—the team evolves solely through real deliveries, reflections, and two-layer nightly consolidation.
-- **Ultra-Low-Cost Open-Source Model (`deepseek-v4.1-flash`)**: all 100 tasks run on an inexpensive, lightweight open model rather than a costly closed frontier reasoning model.
-- **Starting from 0 Workers (Zero Staff, Zero Pre-Seeded Skills)**: the team hires fresh blank slates on demand, graduates specialists organically, and compounds organizational expertise across 100 tasks.
+- **Zero Human Supervision Throughout the 100-Task Eval**: no human labels, no score-based coaching, no benchmark-specific prompt engineering, and no mid-run intervention—the team evolved solely through real deliveries, reflections, and two-layer nightly consolidation.
+- **Growing from Scratch Starting at Task #1 with 0 Workers**: zero pre-seeded staff and zero prior skills; the team hired blank slates on demand from Task #1, graduated domain specialists organically, and compounded organizational expertise across all 100 tasks.
+- **Ultra-Low-Cost Open-Source Model (`deepseek-v4.1-flash`)**: all 100 tasks ran on an inexpensive, lightweight open model rather than a costly closed frontier reasoning model.
 - **Exact Official Evaluation Pipeline**: scored with the official `gpt-5.6-luna` cleaner + `gpt-5.5` RACE evaluator.
-- **`56.37%` Overall Score (exact mean `56.3665%`), Ranking #3 on the Official GPT-5.5 Leaderboard**: **100/100** beat the human expert reference (>50%), with **Insight reaching `58.05%` (#2 across the entire leaderboard)**.
+- **`56.37%` Overall Score (exact mean `56.3665%`), Ranking #3 on the Official GPT-5.5 Leaderboard**: **100/100** beat the human expert reference (>50%), with **Insight reaching `58.05%` (#2 across the entire leaderboard)**—demonstrating how far the self-evolving organization climbs even before real-world human feedback enters the loop.
 - **Submitted to HuggingFace & Auditable Score Artifacts Published in Repo** (raw generated article texts are excluded from the repository; scores continue to update with ongoing runs):
   - **Official HuggingFace Leaderboard**: [`https://huggingface.co/spaces/muset-ai/DeepResearch-Bench-Leaderboard`](https://huggingface.co/spaces/muset-ai/DeepResearch-Bench-Leaderboard) (submitted, pending leaderboard merge)
   - **In-Repo Auditable Result Path**: [`benchmarks/deepresearch-bench/results/race/`](./benchmarks/deepresearch-bench/results/race/)
@@ -55,7 +55,7 @@ On the official **[DeepResearch Bench](https://github.com/Ayanami0730/deep_resea
 | :---: | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | 1 | `TerseMind DeepResearch` | 56.82% | 58.03% | 58.25% | 56.34% | 51.26% | — |
 | 2 | `cellcog-max` | 56.72% | 57.06% | 57.67% | 56.58% | 53.81% | — |
-| **3** | **EvoCrew** | **56.37%** | **56.62%** | **58.05%** | **56.06%** | **52.00%** | **`deepseek-v4.1-flash` · Unsupervised · 0-Worker start (updating)** |
+| **3** | **EvoCrew** | **56.37%** | **56.62%** | **58.05%** | **56.06%** | **52.00%** | **`deepseek-v4.1-flash` · Zero-supervision eval · 0-Worker start (updating)** |
 | 4 | `beane-harness` | 56.14% | 56.72% | 56.93% | 56.17% | 52.81% | — |
 | 5 | `ATH-Voicepica-DeepResearch` | 55.99% | 56.37% | 56.77% | 55.92% | 53.27% | — |
 | 6 | `deep-cove-research-pro` | 55.71% | 56.25% | 56.40% | 55.81% | 52.55% | — |
@@ -100,7 +100,7 @@ Using the exact same `deepseek-v4.1-flash` base model, `anysearch` extension, an
 
 ## Self-Evolution Mechanisms (v2.5 Architecture)
 
-Across `v1 → v2.5` longitudinal forensic audits, EvoCrew evolved into a clean-signal, fully unsupervised organizational self-evolution engine:
+Across `v1 → v2.5` longitudinal forensic audits, EvoCrew evolved into a clean-signal organizational self-evolution engine—designed for full human-in-the-loop governance in production while remaining self-sustaining even when evaluated with zero human feedback:
 
 ### 1. Zero-Preseed On-Demand Hiring & Concurrent Specialist Execution
 - **Zero-Preseed Start (`zero_preseed` + `always_fresh_hire`)**: No artificial roster cap and no biased role titles (120+ neutral Chinese display names via `packages/db/src/member-names.ts`). Blank slates are hired on demand; a blank slate graduates to `core` only upon organically distilling its first active `SKILL.md`, and automatically retires if it finishes reflection with zero skills.
