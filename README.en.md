@@ -16,34 +16,151 @@
 </p>
 
 <p align="center">
-  <a href="#benchmark-breakthrough-rank-3-growing-from-0-workers-on-task-1-in-zero-supervision-eval">Benchmark Breakthrough</a> ·
-  <a href="#why-evocrew">Why EvoCrew</a> ·
-  <a href="#self-evolution-mechanisms-v25-architecture">Architecture &amp; Mechanisms</a> ·
-  <a href="#system-architecture">System Layout</a> ·
-  <a href="#quick-start">Quick Start</a> ·
-  <a href="#documentation">Documentation</a>
+  <a href="#why-evocrew">Inspiration</a> ·
+  <a href="#three-tier-organization--how-it-works">How It Works</a> ·
+  <a href="#product-experience-built-on-plane">Product UI (Plane)</a> ·
+  <a href="#key-self-evolution-mechanisms">Key Mechanisms</a> ·
+  <a href="#benchmark-proof-rank-3-growing-from-0-workers-with-zero-supervision">Benchmark Proof</a> ·
+  <a href="#quick-start">Quick Start</a>
 </p>
 
 ---
 
-**EvoCrew** is an open-source, production-oriented harness for **long-lived, self-evolving AI agent teams** (*Tasks end. Teams stay.*), built with **explicit human-in-the-loop plan approvals, steering, acceptance, and emergency revoke barriers** for real-world governance.
+## Why EvoCrew
 
-Most multi-agent frameworks spin up disposable swarms that forget everything once a task ends. EvoCrew models an agent team as a **durable self-evolving organization**: starting from **0 Workers**, hiring blank slates on demand, organically distilling skills and working notes, earning tier promotions through clean project deliveries, absorbing overlapping roles via autonomous worker handovers, and reorganizing across projects through two-layer nightly `Team Dream` consolidation.
+EvoCrew is inspired by **real teams and real project management**.
+
+When a real engineering or research team finishes a project, they don't walk away empty-handed—the project ends, but **the team stays**: the organization builds shared working norms, and each teammate sharpens their own craft. The next time a similar challenge arrives, they don't start from scratch; they execute faster and better together.
+
+Most multi-agent frameworks today are still **disposable one-off scripts**: spin up a swarm for a single prompt, discard everything when it finishes, and cold-start from zero on the next task.
+
+**EvoCrew** (*Tasks end. Teams stay.*) models multi-agent collaboration as a **persistent, self-evolving team** that integrates naturally into everyday project management workflows.
 
 https://github.com/user-attachments/assets/fed116fd-30e6-41f4-9328-f471b3b5082f
 
 ---
 
-## Benchmark Breakthrough: Rank #3 Growing from 0 Workers on Task 1 in Zero-Supervision Eval
+## Three-Tier Organization & How It Works
 
-In production, EvoCrew ships full human-in-the-loop approval, steering, and acceptance workflows so humans can continuously guide the team. To stress-test pure organizational self-evolution on the official **[DeepResearch Bench](https://github.com/Ayanami0730/deep_research_bench)** (all **100 bilingual PhD-level tasks**: 50 Chinese + 50 English across 22 domains), we **intentionally disabled all human feedback and mid-run intervention, letting a 0-Worker team grow entirely from scratch starting from Task #1**:
+Mirrored after a real studio, EvoCrew organizes collaboration into **three clear layers**: **Superagent (PM) → Team & Leader → Workers**.
 
-- **Zero Human Supervision Throughout the 100-Task Eval**: no human labels, no score-based coaching, no benchmark-specific prompt engineering, and no mid-run intervention—the team evolved solely through real deliveries, reflections, and two-layer nightly consolidation.
-- **Growing from Scratch Starting at Task #1 with 0 Workers**: zero pre-seeded staff and zero prior skills; the team hired blank slates on demand from Task #1, graduated domain specialists organically, and compounded organizational expertise across all 100 tasks.
-- **Ultra-Low-Cost Open-Source Model (`deepseek-v4.1-flash`)**: all 100 tasks ran on an inexpensive, lightweight open model rather than a costly closed frontier reasoning model.
+```text
+  User shares an initial goal
+        │
+        ▼
+┌─────────────────────────────────────────────────────────────┐
+│  1. Superagent (PM / Coordinator)                           │
+│     Understands the request & compares team profiles →      │
+│     routes to an existing team or spins up a new one        │
+└───────────────────────────────┬─────────────────────────────┘
+                                │ Hands off to the Team Leader
+                                ▼
+┌─────────────────────────────────────────────────────────────┐
+│  2. Team Leader (Project Lead)                              │
+│     Chats directly with the user to refine requirements &   │
+│     accept file attachments → decomposes into a DAG plan,   │
+│     assigns existing specialists, or hires new blank slates │
+└───────────────────────────────┬─────────────────────────────┘
+                                │ Dispatches across DAG waves
+                                ▼
+┌─────────────────────────────────────────────────────────────┐
+│  3. Workers (Team Specialists)                              │
+│     Execute in isolated sandboxes, submit deliverables, or  │
+│     report blockers to the Leader → after acceptance, each  │
+│     Worker autonomously distills reusable Skills & notes    │
+└───────────────────────────────┬─────────────────────────────┘
+                                │ Once the entire project ships
+                                ▼
+┌─────────────────────────────────────────────────────────────┐
+│  4. Nightly "Team Dream" Consolidation                      │
+│     Leader reviews overall team collaboration: updates the  │
+│     Team Playbook, awards tier promotions, merges redundant │
+│     roles via peer handovers, and moves idle seats to       │
+│     reserve → the team gets sharper without bloating        │
+└─────────────────────────────────────────────────────────────┘
+```
+
+Working with EvoCrew feels just like collaborating with a real studio:
+
+1. **PM Intake & Team Routing**: Describe your goal in plain language. **Superagent (PM)** inspects your existing teams' capabilities and project history, decides whether to attach to an existing project, assign an experienced team, or form a new one, and introduces the team's **Leader**.
+2. **Requirements Discovery & DAG Planning with the Leader**: You talk directly with the **Leader** to refine scope and upload reference files or data attachments. Once you review and approve the plan, the Leader breaks the work into a **DAG of work items**, assigning them to specialists on the roster—or **hiring fresh blank-slate Workers on demand** when new capabilities are needed.
+3. **Parallel Execution, Feedback & Autonomous Skill Distillation**: Each **Worker** executes in an isolated sandbox wave by wave, submitting verifiable deliverables or raising blockers to the Leader when information is missing. After a work item is accepted, the Worker **reflects on the completed task and distills reusable craft into their own personal `SKILL.md` skills and working notes**.
+4. **Post-Project "Team Dream" Consolidation**: Once the full project ships, the team runs its background consolidation pass—what we call **Team Dream**. The Leader reflects on cross-member friction, distills concise team norms into a bounded Team Playbook, promotes consistently reliable specialists, initiates **peer-to-peer merge handovers** when roles overlap, and gently moves niche inactive members into a **reserve pool**.
+
+---
+
+## Product Experience Built on Plane
+
+EvoCrew's harness isn't just a headless CLI loop—it was built from day one to **blend naturally into real project management** (projects, work items, status lanes, attachments, approvals, and deliverables).
+
+We built a full product interface on top of the open-source project management platform **[Plane](https://github.com/makeplane/plane)** (**a hosted live product trial page is coming soon**), letting you manage AI teammates just like real colleagues in a modern workspace.
+
+### 1. PM Intake, Team Matching & Direct Handoff to the Project Leader
+
+Start a conversation with **Superagent (PM)** to describe what you need. Superagent recommends the best-fit team or spins up a new project, then hands off seamlessly to the **Project Leader**, who clarifies requirements, accepts file attachments, and waits for your explicit plan approval before execution begins.
+
+<p align="center">
+  <img src="./docs/assets/product/superagent-pm-chat.png" alt="Superagent PM intake, team routing, and Leader handoff" width="100%" />
+</p>
+
+### 2. Live Progress Swimlanes: Track Every Work Item End-to-End
+
+Every planned task syncs directly onto a live swimlane board—**Waiting on Dependencies → Ready → Worker Executing → Leader Review & Self-Evolution → Accepted**—showing each card's assigned teammate, progress, and deliverables at a glance, alongside a live floating activity dock.
+
+<p align="center">
+  <img src="./docs/assets/product/project-swimlane.png" alt="Real-time progress swimlane board built on Plane" width="100%" />
+</p>
+
+### 3. Dependency Wave (DAG) & Per-Worker Multi-Perspective Views
+
+Switch seamlessly between classic list/kanban views, real-time status swimlanes, per-member swimlanes, and **dependency waves (DAG)**—making it effortless to see which teammate lays the groundwork in Wave 1, who runs in parallel in Wave 2, and who synthesizes the final deliverable in Wave 3.
+
+<p align="center">
+  <img src="./docs/assets/product/project-dag-waves.png" alt="Dependency Wave (DAG) work-item view" width="100%" />
+</p>
+
+### 4. Digital Teams Plaza: Browse Persistent Teams & Org Assets
+
+Explore every long-lived team in one directory—inspecting each team's Leader, active specialists, blank-slate hires, accumulated `SKILL.md` library, and SHA-256 verified deliverables—and reuse proven teams across new projects.
+
+<p align="center">
+  <img src="./docs/assets/product/teams-plaza.png" alt="Digital Teams Plaza directory" width="100%" />
+</p>
+
+### 5. Rich Worker Profiles: Custom Avatars, Monikers, Bios & Skill Libraries
+
+Every Worker in EvoCrew has their own **illustrated avatar, memorable moniker, capability tags, self-maintained profile bio, work history, and distilled `SKILL.md` skill library**. Open any teammate's profile to inspect exactly what they learned from past projects and what they shipped.
+
+<p align="center">
+  <img src="./docs/assets/product/worker-profile.png" alt="Worker profile with illustrated avatar, moniker, bio, and distilled skills" width="100%" />
+</p>
+
+---
+
+## Key Self-Evolution Mechanisms
+
+To ensure a team keeps **improving across dozens or hundreds of projects without drifting or bloating**, EvoCrew's latest architecture (v2.5) brings together five core mechanisms:
+
+- **Zero-Preseed Organic Growth**: Teams don't require hardcoded personas—they can start from **0 Workers**, hiring fresh blank slates on demand (with 120+ neutral, non-biased display names). Blank slates graduate into core specialists only after organically distilling real skills, and earn tier promotions through clean project delivery milestones.
+- **Layered Personal Memory That Stays Compact**: Each Worker maintains three clean memory layers—bounded personal working principles (`MEMORY.md`), a lightweight append-only index of working notes, and progressive-disclosure skill manuals (`SKILL.md` + references). Only compact indexes stay in context; full skills load strictly on demand.
+- **Concurrent Project Work, Serial Personal Growth**: A seasoned specialist can contribute to multiple work items concurrently in isolated sandboxes without cross-talk, while personal evolution steps (reflection, skill edits, merge handovers) serialize safely per member to prevent write races.
+- **Two-Layer "Team Dream" & Peer-to-Peer Merge Handovers**: Each finished project triggers a focused local retrospective; after multiple projects, a global organizational dream reviews team structure holistically. When two roles overlap, the Leader never crudely rewrites their skills—instead, the retiring colleague's notes and skills are handed directly to the retaining Worker to **selectively absorb and refine**, preserving craft fidelity.
+- **Human-in-the-Loop Governance & Runtime Guardrails**: In production, EvoCrew natively supports plan approvals, mid-run steering, human acceptance, and emergency revoke barriers—backed by per-attempt wall-clock & loop guardrails, upgraded web/academic/data retrieval (`deep_read` / `academic_search`), pre-delivery dead-link checks, and a crash-safe PostgreSQL 17 control plane.
+
+> For deep engineering specifications (18 reversible Postgres migrations, Hermes memory alignment, KV-Cache prefix layering, two-layer Team Dream gating, 3D guardrails, and multi-replica race hardening), see [`docs/architecture/`](./docs/architecture/).
+
+---
+
+## Benchmark Proof: Rank #3 Growing from 0 Workers with Zero Supervision
+
+While EvoCrew provides full human-in-the-loop approvals, steering, and acceptance in production, we wanted to stress-test the raw ceiling of our self-evolving team architecture on the official **[DeepResearch Bench](https://github.com/Ayanami0730/deep_research_bench)** (all **100 bilingual tasks**: 50 Chinese + 50 English across 22 disciplines):
+
+- **Zero Human Supervision Throughout the 100-Task Eval**: we intentionally turned off all human feedback and mid-run intervention—zero labels, zero score feedback loops, zero benchmark-specific prompt tuning; the team evolved purely through real execution, reflection, and Team Dream.
+- **Growing from Scratch Starting at Task #1 with 0 Workers**: zero pre-seeded staff and zero prior skills; starting from Task #1, the team hired blank slates on demand, organically formed specialists, and compounded cross-project expertise across all 100 tasks.
+- **Ultra-Low-Cost Open-Source Model (`deepseek-v4.1-flash`)**: every task ran on an inexpensive, lightweight open model rather than an expensive closed frontier reasoning model.
 - **Exact Official Evaluation Pipeline**: scored with the official `gpt-5.6-luna` cleaner + `gpt-5.5` RACE evaluator.
-- **`56.37%` Overall Score (exact mean `56.3665%`), Ranking #3 on the Official GPT-5.5 Leaderboard**: **100/100** beat the human expert reference (>50%), with **Insight reaching `58.05%` (#2 across the entire leaderboard)**—demonstrating how far the self-evolving organization climbs even before real-world human feedback enters the loop.
-- **Submitted to HuggingFace & Auditable Score Artifacts Published in Repo** (raw generated article texts are excluded from the repository; scores continue to update with ongoing runs):
+- **`56.37%` Overall Score (exact mean `56.3665%`), Ranking #3 on the Official GPT-5.5 Leaderboard**: **100/100** beat the human expert reference (>50%), with **Insight reaching `58.05%` (#2 across the entire leaderboard)**—proving how far the team climbs even before real-world human coaching enters the loop.
+- **Submitted to HuggingFace & Auditable Score Trails Published in Repo** (raw generated article texts are omitted from the repository; scores will continue to update):
   - **Official HuggingFace Leaderboard**: [`https://huggingface.co/spaces/muset-ai/DeepResearch-Bench-Leaderboard`](https://huggingface.co/spaces/muset-ai/DeepResearch-Bench-Leaderboard) (submitted, pending leaderboard merge)
   - **In-Repo Auditable Result Path**: [`benchmarks/deepresearch-bench/results/race/`](./benchmarks/deepresearch-bench/results/race/)
     - [`race_result.txt`](./benchmarks/deepresearch-bench/results/race/race_result.txt) — 5 official RACE aggregate metrics
@@ -55,7 +172,7 @@ In production, EvoCrew ships full human-in-the-loop approval, steering, and acce
 | :---: | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | 1 | `TerseMind DeepResearch` | 56.82% | 58.03% | 58.25% | 56.34% | 51.26% | — |
 | 2 | `cellcog-max` | 56.72% | 57.06% | 57.67% | 56.58% | 53.81% | — |
-| **3** | **EvoCrew** | **56.37%** | **56.62%** | **58.05%** | **56.06%** | **52.00%** | **`deepseek-v4.1-flash` · Zero-supervision eval · 0-Worker start (updating)** |
+| **3** | **EvoCrew** | **56.37%** | **56.62%** | **58.05%** | **56.06%** | **52.00%** | **`deepseek-v4.1-flash` · Zero-supervision eval · 0→100 organic growth** |
 | 4 | `beane-harness` | 56.14% | 56.72% | 56.93% | 56.17% | 52.81% | — |
 | 5 | `ATH-Voicepica-DeepResearch` | 55.99% | 56.37% | 56.77% | 55.92% | 53.27% | — |
 | 6 | `deep-cove-research-pro` | 55.71% | 56.25% | 56.40% | 55.81% | 52.55% | — |
@@ -63,15 +180,15 @@ In production, EvoCrew ships full human-in-the-loop approval, steering, and acce
 | *Ref* | `openai-deepresearch` | 47.84% | 48.05% | 46.69% | 49.29% | 47.62% | Official proprietary ref (EvoCrew 100W / 0L) |
 | *Ref* | `perplexity-Research` | 43.05% | 41.78% | 41.27% | 45.31% | 46.03% | Official proprietary ref (EvoCrew 100W / 0L) |
 
-> **Note**: `56.37%` reflects our full 100-task official RACE evaluation (ZH-50 `57.15%` · EN-50 `55.58%` · `100/100 >50%` · `65/100 >55%` · `11/100 >60%`) and will continue to update as the architecture evolves. Because leaderboard entries differ in base models and search stacks, see the same-model paired ablation below for strict architectural attribution.
+> **Note**: `56.37%` reflects our full 100-task official RACE evaluation (ZH-50 `57.15%` · EN-50 `55.58%` · `100/100 >50%` · `65/100 >55%` · `11/100 >60%`) and will continue to update as the architecture evolves. Because external leaderboard systems use different base models and search stacks, see the same-model paired ablation below for strict architectural attribution.
 
-### Same-Model 3-Arm Paired Ablation (N = 12 · Strict Architectural Attribution)
+### Same-Model 3-Arm Paired Ablation (N = 12 · Isolating Self-Evolution Value)
 
-Using the exact same `deepseek-v4.1-flash` base model, `anysearch` extension, and verbatim output contract across 12 stratified anchor tasks:
+Using the exact same `deepseek-v4.1-flash` base model, search tools, and verbatim output contract across 12 stratified anchor tasks:
 
 | Comparison | Metric | Result | Notes |
 | --- | --- | --- | --- |
-| **Total Harness Gain** (`warm − pi-single`) | Overall / Insight / Comp | **+1.37pp** / **+2.30pp** / **+1.91pp** | All three 95% bootstrap CIs strictly > 0 (10W / 2L) |
+| **Total Architecture Gain** (`warm − pi-single`) | Overall / Insight / Comp | **+1.37pp** / **+2.30pp** / **+1.91pp** | All three 95% bootstrap CIs strictly > 0 (10W / 2L) |
 | **Pure Self-Evolution Lift** (`warm − cold`) | Speed & Quality Compound | **1.78× faster** & **+0.95pp** | `26.0 min` (warm) vs `46.2 min` (cold) · **11W / 0L / 1T** |
 | **Sourcing Breadth** (`N = 12`) | Unique Verifiable URLs | **2.51× sources** | `90.0` (warm) vs `66.3` (cold) vs `35.8` (single session) |
 
@@ -83,52 +200,7 @@ Using the exact same `deepseek-v4.1-flash` base model, `anysearch` extension, an
   <img src="./benchmarks/deepresearch-bench/charts/efficiency-vs-quality.svg" alt="Quality, Speed and Citation Breadth across 3 Arms" width="100%" />
 </p>
 
-> Read the complete benchmark report, v0.1 → v2.5 forensic fixes, and reproduction commands in **[`benchmarks/deepresearch-bench/README.md`](./benchmarks/deepresearch-bench/README.md)**.
-
----
-
-## Why EvoCrew
-
-| Capability | Typical Multi-Agent Script | **EvoCrew** |
-| --- | --- | --- |
-| **Team Lifespan** | Ephemeral per run; cold-starts every task | **Persistent zero-start organization** — hires on demand, graduates specialists, earns tier promotions across projects |
-| **Memory Growth** | Unbounded prompt/RAG logs that bloat and drift | **Hermes-aligned 3-tier memory + Two-layer Team Dream** — umbrella `SKILL.md`, indexed notes, and ≤2,000-char playbook |
-| **Role Consolidation** | Hardcoded roles or lossy Leader rewrite merges | **Worker autonomous merge handover + reserve pool** — retaining Workers mount read-only `handover/` VFS to selectively absorb without fabrication |
-| **Control Plane & Safety** | In-memory loops & shared scratchpads | **Durable PostgreSQL 17 authority + CoW sandboxes + 3D guardrails** — crash-safe, race-free, verified before delivery |
-
----
-
-## Self-Evolution Mechanisms (v2.5 Architecture)
-
-Across `v1 → v2.5` longitudinal forensic audits, EvoCrew evolved into a clean-signal organizational self-evolution engine—designed for full human-in-the-loop governance in production while remaining self-sustaining even when evaluated with zero human feedback:
-
-### 1. Zero-Preseed On-Demand Hiring & Concurrent Specialist Execution
-- **Zero-Preseed Start (`zero_preseed` + `always_fresh_hire`)**: No artificial roster cap and no biased role titles (120+ neutral Chinese display names via `packages/db/src/member-names.ts`). Blank slates are hired on demand; a blank slate graduates to `core` only upon organically distilling its first active `SKILL.md`, and automatically retires if it finishes reflection with zero skills.
-- **Abolition of `ephemeral_fork`**: A `core` specialist can execute multiple business workitems concurrently (each with isolated binding, CoW write layer, and session tree), while personal evolution tasks (`__reflect__` / `__fail_reflect__` / `__merge__`) serialize strictly per member via PostgreSQL partial unique index `one_member_evolution_occupancy`.
-- **Elastic `reserve` Pool**: Narrow or temporarily unused specialists can be moved to `reserve` (`move_to_reserve`) with skills and notes intact, shown as a compact footer index; reusing and accepting a `reserve` specialist automatically promotes them back to `core`.
-
-### 2. Clean Signal Boundaries & Hermes-Aligned 3-Tier Personal Memory
-- **Clean Signal Isolation**: During planning (`leader_decision`), the Leader sees only each specialist's self-maintained capability card and Tier—never wall-clock speed or pass-rate KPIs. Artificial wall-clock warnings and word-count ceilings have been completely removed so the organization never shrinks quality to chase speed metrics.
-- **3-Tier Personal Memory & KV-Cache Prefix Layout**:
-  - **Class-Level Umbrella Skills (`SKILL.md` + `references/` + `templates/` + `scripts/`)**: Hermes progressive disclosure (Level-0 index → on-demand `skill_view` → reflection), atomic batch `skill_manage`, and `10K / 14K`-char watermark receipts that encourage offloading topic specifics to `references/`.
-  - **Bounded Personal Principles (`MEMORY.md`)**: Frozen ≤2,200-char snapshot injected per session.
-  - **Working Notes (`member_notes`)**: Captures volatile data-source URLs, domain quirks, and case caveats (up to 80 active notes), rendered as a stable append-order (`created_at ASC`) Level-0 index with direct short-ID lookup (`notes_search(note_id)`).
-  - **3-Zone KV-Cache Prefix Ordering**: System prompts are layered strictly as **Static (Role/Rules) → Slow-Changing (Profile/Notes/Skills/Roster) → Dynamic (Project/Workitem/Mailbox)** to maximize prompt prefix cache hits across reworks and tasks.
-
-### 3. Tier-Sublevel Rank System & Autonomous Worker Merge Handover (`worker_merge_absorption`)
-- **Tier-Sublevel Model & Visibility Barrier**: Internally maintained as `rank_level` (3 sublevels per tier: `1-1..1-3` = Tier 1, `2-1..2-3` = Tier 2, ...). **Every Leader-facing view exposes only Tier (`1段 / 2段 / …`), never sublevel**; cross-tier merges strictly enforce lower-tier into higher-tier.
-- **Clean-Project Milestone Promotion**: Every **`K = 3` distinct projects** cleanly accepted with zero rework/failure deterministically awards **+1 full tier** (`rank_level += 3`), ending rank inversion; completing a merge handover awards `+1` sublevel.
-- **Decoupled Parallel Merge Handover**: The Leader decides only the `N → 1` topology and a single clear long-term role expectation; Harness wakes each retaining Worker in parallel with a read-only `handover/` VFS containing the retiring peers' profiles, full `SKILL.md` trees, and notes. The retaining Worker **selectively absorbs high-value craft, subtracts duplicates, and is strictly forbidden from fabricating new material**; on settle, Harness atomically promotes the retainer, retires sources, and archives all source skills and notes.
-
-### 4. Two-Layer Nightly Team Dream (`project_dream` + `global_org_dream`)
-- **Layer 1 · `project_dream`**: Runs after project delivery to resolve collaboration friction, execute immediate merges or `move_to_reserve`, and maintain the ≤2,000-char `Team Playbook` (ignoring pure infrastructure lease expirations).
-- **Layer 2 · `global_org_dream`**: Cooldown- and cadence-gated global organizational review (`(projects_since_last_global_dream >= 4 && net_new_core >= 5) || projects_since_last_global_dream >= 8`) using neutral, non-coercive org-design guidance (0 merges is explicitly valid).
-
-### 5. 3D Runtime Guardrails, Research Tooling & Multi-Replica Convergence
-- **3D Per-Attempt Guardrails (`runtime-guardrail.ts`)**: Hard wall-clock caps (40m execution / 15m Leader / 10m reflection & dream), a one-shot 75% soft steer, and a composite stagnation sentinel (workspace progress watermark + identical-arg repeats + read-only probe loops), with bash `TMPDIR` anchored inside `.work_tmp/`.
-- **Clean Retry Isolation & Review Override**: Rework inherits the prior `succeeded` `SessionTree`; failed retries force a clean session tree (preserving sandbox drafts); `ModelLeaderReviewer` receives `leader_retry_guidance` and updated acceptance criteria.
-- **Research Last-Mile & Shift-Left Static Lint**: `anysearch` + `academic_search` + upgraded `deep_read` (45s timeout, HTML data/PDF link discovery, `action="download"` for raw `.csv/.xlsx/.json`, URL check ledger); `submit_deliverable` shift-left lint catches empty files, `[TBD]` placeholders, and verified `403/404` dead links; `bash` adds conditional soft friction only when repeated curl/wget calls hit `403/404`.
-- **Multi-Replica Race Hardening**: Stable dispatch idempotency keys based on released binding count, live-lease protection against duplicate-replica fencing, mandatory failure-recovery closure before re-dispatch, and deterministic `infra_lease_expired` classification to prevent host-sleep disconnects from polluting `Team Playbook`.
+> Read the complete benchmark report, v0.1 → v2.5 forensic evolution, and reproduction commands in **[`benchmarks/deepresearch-bench/README.md`](./benchmarks/deepresearch-bench/README.md)**.
 
 ---
 
@@ -138,20 +210,20 @@ Across `v1 → v2.5` longitudinal forensic audits, EvoCrew evolved into a clean-
   <img src="./docs/assets/architecture.svg" alt="EvoCrew System Architecture" width="100%" />
 </p>
 
-EvoCrew separates concerns into three independent Node.js services and six focused workspace packages:
+EvoCrew separates concerns into three independent Node.js services and six focused workspace packages, powering both the built-in console and the Plane-based product workspace via BFF & PM adapters:
 
 | Path | Responsibility |
 | --- | --- |
-| `apps/api` | Auth/tenant mapping, BFF session proxy, 202 idempotent commands, cursor-resumable SSE, approvals, emergency revoke barriers, read-only side chat, static web host |
-| `apps/harness` | Durable command/outbox/inbox/timer loop, Superagent routing, epoch-fenced Leader lane, multi-replica scheduler, Tool Gateway, failure recovery, two-layer Team Dream & parallel `team-merge` |
-| `apps/worker` | Lease claim/renewal, 3-zone KV-Cache manifests, isolated CoW VFS sandboxes, role-routed Pi sessions, 3D `runtime-guardrail`, `agent_settled` snapshots |
-| `apps/web` | Built-in React 19 / Vite workspace (Superagent, project threads, team branches, work items, approvals, assets, read-only side chat, acceptance) |
-| `packages/agent-core` | **Layer-0 role-agnostic runtime** — zero product vocabulary (enforced by `redline.test.ts`), profile-driven Pi agent loop, receipt-only evidence |
-| `packages/domain` | Immutable experience & identity rules, fencing, policies, logical action slots, unknown-outcome guards, public event secret redaction |
-| `packages/db` | PostgreSQL 17 DDL (**18 reversible migrations** `001–018`), unique constraints, immutability triggers, short transactions, CAS revisions, `SKIP LOCKED`, 120+ neutral name pool |
-| `packages/contracts` | Strict Zod v2 schemas, error codes, lifecycle state machines, and allowlisted public event contracts |
-| `packages/adapters` | Pluggable PM (local fixture & Plane HTTP API), command/SSH/Slurm job runners, immutable object store, project CoW VFS |
-| `packages/role-extensions` | Fail-closed per-instance Pi `ResourceLoader` routing, `anysearch`, `academic_search`, `deep_read` (raw download + URL ledger), `blocked-sources`, and Hermes persona extensions |
+| `apps/api` | Auth/tenant mapping, Plane BFF session proxy, 202 idempotent commands, cursor-resumable SSE, approvals, emergency revoke barriers, read-only side chat, static web host |
+| `apps/harness` | Durable control loop, Superagent (PM) routing, Leader lane, multi-replica scheduler, Tool Gateway, failure recovery, two-layer Team Dream & parallel merge handovers |
+| `apps/worker` | Lease claim/renewal, isolated CoW sandboxes, role-routed Pi sessions, 3D runtime guardrails, deliverable snapshots & personal reflection |
+| `apps/web` | Built-in lightweight React 19 / Vite workspace (Superagent, project threads, teams, work items, approvals, assets, acceptance) |
+| `packages/agent-core` | Role-agnostic Layer-0 runtime with zero product vocabulary (enforced in CI) |
+| `packages/domain` | Immutable experience & identity rules, policies, logical action slots, public event secret redaction |
+| `packages/db` | PostgreSQL 17 persistence (**18 reversible migrations** `001–018`), advisory/row locks, 120+ neutral display names |
+| `packages/contracts` | Frozen Zod v2 schemas, error codes, and lifecycle state machines |
+| `packages/adapters` | Pluggable PM adapters (local fixture & Plane HTTP API), SSH/Slurm job runners, immutable object store, CoW VFS |
+| `packages/role-extensions` | Fail-closed role tool routing (`anysearch`, `academic_search`, `deep_read`, `blocked-sources`, and Hermes persona/skill tools) |
 
 ---
 
@@ -167,9 +239,7 @@ cd evocrew
 docker compose up --build
 ```
 
-Open **<http://127.0.0.1:4100>** and sign in with the local demo token `demo-user-token`.
-
-Stop cleanly while keeping demo data:
+Open **<http://127.0.0.1:4100>** and sign in with the local demo token `demo-user-token`. Stop cleanly while keeping demo data:
 
 ```bash
 docker compose down
@@ -181,32 +251,15 @@ Requires **Node.js >= 24**, **npm 11+**, and **Docker** (for the isolated dev/te
 
 ```bash
 npm ci
-npm run db:up        # Starts PostgreSQL 17 on 127.0.0.1:55491 with harness_dev & harness_test
-npm run verify       # Runs strict typecheck, web production build, and all 77 files / 673 tests
+npm run db:up        # Starts PostgreSQL 17 on 127.0.0.1:55491 (harness_dev & harness_test)
+npm run verify       # Strict typecheck + web production build + all 77 files / 673 tests
 npm run demo         # Starts Harness + API + Worker locally at http://127.0.0.1:4100
 ```
 
-Verify single-host multi-process invariants (`2 harness × 2 workers` sharing PostgreSQL):
-
-```bash
-npm run check:stack
-```
-
-### Option 3 — Live LLMs, Custom Job Runners & Plane Integration
-
-See **[`docs/guides/real-environment.md`](./docs/guides/real-environment.md)** for running `npm run demo:real` with live Pi-compatible LLM providers, `smoke:self-evolution` / `smoke:team-dream`, command/SSH/Slurm job runners, and optional Plane CE synchronization.
-
----
-
-## Core Engineering & Security Invariants
-
-- **Layer-0 purity**: `packages/agent-core/test/redline.test.ts` fails CI if product terms (`project`, `workitem`, `lease`, `team`, etc.) leak into the core runtime.
-- **No silent authority**: Global default permission is `permission_unconfigured`; emergency revoke barriers persist in PostgreSQL before acknowledging and cannot be overridden by stale grants.
-- **Host-issued Action Slots**: Models cannot invent executable side effects; `propose_operation` targets host-issued logical slots deduplicated by `(tenant, execution_intent, step, action_generation)`.
-- **Unknown-outcome safety**: Lost responses from external job/PM systems enter `outcome_unknown` and reconcile before acting—never blindly re-submitting side effects.
-- **Credential & stream isolation**: Worker processes receive no database credentials; public SSE streams pass through `packages/domain/src/public.ts` to redact API keys, tokens, prompts, and local paths.
-
-See **[`SECURITY.md`](./SECURITY.md)** for the full threat model and sandbox boundary caveats.
+For connecting live LLMs, integrating with open-source Plane, or running a multi-process single-host cluster (`2 harness × 2 workers`), see:
+- [Live Models, Job Runners & Containers](./docs/guides/real-environment.md)
+- [Plane Capability & Sync Guide](./docs/guides/plane-capability.md)
+- [Single-Host Multi-Process Architecture](./docs/guides/single-host.md)
 
 ---
 
@@ -214,25 +267,24 @@ See **[`SECURITY.md`](./SECURITY.md)** for the full threat model and sandbox bou
 
 | Category | Document |
 | --- | --- |
-| **Benchmarks** | [DeepResearch Bench Report, Leaderboard & Ablation (EN)](./benchmarks/deepresearch-bench/README.md) · [中文评测报告](./benchmarks/deepresearch-bench/README.zh-CN.md) · [Official 100-Task RACE Scores](./benchmarks/deepresearch-bench/results/race/) |
-| **Self-Evolution v2.x** | [v2.5 Forensic Fixes & Evolution](./docs/architecture/org-self-evolution-v2.5-forensic-and-evolution.md) · [v2.4 Ranks, Merge Handover & Two-Layer Dream](./docs/architecture/org-self-evolution-v2.4-rank-handover-and-two-layer-dream.md) · [v2.2 Clean Signals & KV-Cache Notes](./docs/architecture/org-self-evolution-v2.2-clean-signal-and-memory.md) · [v2.1 Hermes Alignment](./docs/architecture/org-self-evolution-v2.1-hermes-alignment.md) · [v2 Expectation-Driven Growth](./docs/architecture/org-self-evolution-v2.md) |
-| **Core Architecture** | [Living Contracts & Nightly Team Dream](./docs/architecture/living-contracts-and-team-dream.md) · [Worker Self-Evolution](./docs/architecture/worker-self-evolution.md) · [Delivery Steering & Archive](./docs/architecture/worker-delivery-steering-and-archive.md) · [Layer-0 Agent Core](./packages/agent-core/README.md) |
-| **Protocols & Ops** | [HTTP, SSE & Superagent Protocol](./docs/guides/protocol.md) · [Live Models, Job Runners & Containers](./docs/guides/real-environment.md) · [Single-Host Multi-Process Stack](./docs/guides/single-host.md) · [Migrations & Recovery](./docs/guides/migrations-and-recovery.md) |
-| **Integrations & Status** | [Job Runner State Machine & Slurm](./docs/guides/jobs.md) · [Plane Capability & Sync](./docs/guides/plane-capability.md) · [BFF Session Proxy](./docs/guides/bff.md) · [Verified Capability Status](./docs/status.md) |
+| **Benchmarks** | [DeepResearch Bench Report & Ablation (EN)](./benchmarks/deepresearch-bench/README.md) · [中文评测报告](./benchmarks/deepresearch-bench/README.zh-CN.md) · [Official 100-Task RACE Scores](./benchmarks/deepresearch-bench/results/race/) |
+| **Self-Evolution v2.x** | [v2.5 Forensic Fixes & Evolution](./docs/architecture/org-self-evolution-v2.5-forensic-and-evolution.md) · [v2.4 Ranks, Merge Handover & Two-Layer Dream](./docs/architecture/org-self-evolution-v2.4-rank-handover-and-two-layer-dream.md) · [v2.2 Clean Signals & Notes](./docs/architecture/org-self-evolution-v2.2-clean-signal-and-memory.md) · [v2.1 Hermes Alignment](./docs/architecture/org-self-evolution-v2.1-hermes-alignment.md) · [v2 Expectation-Driven Growth](./docs/architecture/org-self-evolution-v2.md) |
+| **Core Architecture** | [Living Contracts & Nightly Team Dream](./docs/architecture/living-contracts-and-team-dream.md) · [Worker Self-Evolution](./docs/architecture/worker-self-evolution.md) · [Delivery Steering & Archive](./docs/architecture/worker-delivery-steering-and-archive.md) · [Security Model](./SECURITY.md) |
+| **Protocols & Ops** | [HTTP, SSE & Superagent Protocol](./docs/guides/protocol.md) · [Migrations & Recovery](./docs/guides/migrations-and-recovery.md) · [BFF Session Proxy](./docs/guides/bff.md) · [Verified Capability Status](./docs/status.md) |
 
 ---
 
 ## Roadmap
 
-- [x] **Org Self-Evolution v2.0 – v2.5** (zero-preseed hiring, Hermes 3-tier memory, Tier-Sublevel ranks, autonomous Worker merge handover, two-layer Team Dream, 3D guardrails, upgraded `deep_read` / `academic_search`, multi-replica race fixes — verified by 77 files / 673 tests).
-- [ ] **Ongoing v2.5 100-task benchmark updates**: continue running full 100-task unsupervised evaluations on the v2.5 stack and refreshing published scores.
-- [ ] **Adaptive fan-out routing**: dynamically route lightweight narrative queries to smaller teams or single sessions.
-- [ ] **FACT live citation verification & stronger base models**: run the DeepResearch Bench FACT pipeline (`JINA_API_KEY`) and evaluate stronger reasoning base models beyond `deepseek-v4.1-flash`.
-- [ ] **Pluggable web-search adapters & one-key quickstart**: add Tavily, Brave, and Exa adapters alongside `anysearch`, plus single-env-var live LLM setup.
+- [x] **Three-Tier Self-Evolving Organization (v2.5)**: zero-preseed organic hiring, layered personal memory, tier promotions, peer-to-peer merge handovers, two-layer Team Dream, and 3D runtime guardrails (77 test files / 673 tests green).
+- [x] **Plane-Based Product Workspace**: Superagent PM intake, Leader requirements & file attachments, real-time progress swimlanes, DAG wave view, Digital Teams Plaza, and rich Worker profiles.
+- [ ] **Hosted Live Product Trial Page**: public interactive trial workspace built on Plane so anyone can experience EvoCrew end-to-end with zero local setup.
+- [ ] **Ongoing DeepResearch Bench & FACT Citation Verification**: complete live FACT verification (`JINA_API_KEY`) and evaluate stronger base reasoning models.
+- [ ] **Adaptive Routing & Pluggable Search Adapters**: auto-route lightweight tasks to lean workflows and add Tavily / Brave / Exa adapters.
 
 ---
 
-## Contributing & Citation
+## Contributing & License
 
 Contributions are welcome—see [`CONTRIBUTING.md`](./CONTRIBUTING.md).
 
@@ -244,7 +296,5 @@ Contributions are welcome—see [`CONTRIBUTING.md`](./CONTRIBUTING.md).
   url    = {https://github.com/Zuckli/evocrew}
 }
 ```
-
-## License
 
 Released under the **[MIT License](./LICENSE)**. Copyright © 2026 Zuckli.
