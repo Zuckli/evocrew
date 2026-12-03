@@ -1,0 +1,73 @@
+{
+  "name": "asset-unverified",
+  "description": "上传完成只产生 uploaded_unverified；未 V1 校验的资产不得被当作可消费资产或已注册。",
+  "cases": [
+    {
+      "name": "accepts-upload-complete-as-unverified",
+      "schema": "uploadCompleteResponseSchema",
+      "valid": true,
+      "value": {
+        "transfer_id": "trf_01HA1",
+        "state": "uploaded_unverified",
+        "status_url": "/v1/assets/transfers/trf_01HA1"
+      }
+    },
+    {
+      "name": "accepts-unverified-version-view",
+      "schema": "assetVersionViewSchema",
+      "valid": true,
+      "value": {
+        "asset_id": "ast_01HA1",
+        "version": "v1",
+        "digest": "sha256:fedcba9876543210fedcba9876543210",
+        "object_version": "obj_01HA1",
+        "project_id": "prj_demo",
+        "name": "desensitized.bin",
+        "kind": "artifact",
+        "byte_length": 1024,
+        "content_type": "application/octet-stream",
+        "validation": "V1",
+        "validation_evidence": [],
+        "registration": {
+          "state": "pending",
+          "pm_receipt_id": null
+        },
+        "availability": "available",
+        "retention_until": null,
+        "producer_attempt": "atm_01HA1",
+        "source_refs": [],
+        "created_at": "2025-01-06T08:00:00.000Z"
+      },
+      "note": "V1 通过但 PM 注册仍 pending：不得作为依赖固定资产消费"
+    },
+    {
+      "name": "rejects-complete-claiming-verified",
+      "schema": "uploadCompleteResponseSchema",
+      "valid": false,
+      "note": "complete 不得返回 verified",
+      "value": {
+        "transfer_id": "trf_01HA1",
+        "state": "verified",
+        "status_url": "/v1/assets/transfers/trf_01HA1"
+      }
+    },
+    {
+      "name": "unverified-asset-409-envelope",
+      "schema": "errorEnvelopeSchema",
+      "valid": true,
+      "value": {
+        "error": {
+          "code": "asset_verification_required",
+          "message": "asset version has not passed V1 validation",
+          "retryable": false,
+          "request_id": "req_01HA2",
+          "source_error": null,
+          "details": {
+            "kind": "none"
+          }
+        },
+        "status_url": null
+      }
+    }
+  ]
+}

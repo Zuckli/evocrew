@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-label="EvoCrew Social Preview">
+  <defs>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif; }
+      .mono { font-family: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
+    </style>
+    <radialGradient id="spGlow" cx="30%" cy="35%" r="70%">
+      <stop offset="0%" stop-color="#6366F1" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#10B981" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#080B14" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="spBadge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6366F1"/>
+      <stop offset="100%" stop-color="#8B5CF6"/>
+    </linearGradient>
+    <pattern id="spDots" width="32" height="32" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.2" fill="#94A3B8" opacity="0.18"/>
+    </pattern>
+  </defs>
+
+  <rect width="1280" height="640" fill="#080B14"/>
+  <rect width="1280" height="640" fill="url(#spDots)"/>
+  <rect width="1280" height="640" fill="url(#spGlow)"/>
+
+  <!-- Top row: brand badge -->
+  <g transform="translate(88, 78)">
+    <rect width="74" height="74" rx="20" fill="url(#spBadge)"/>
+    <path d="M37 17 L41.8 32.2 L57 37 L41.8 41.8 L37 57 L32.2 41.8 L17 37 L32.2 32.2 Z" fill="#FFFFFF"/>
+    <text x="98" y="42" font-size="44" font-weight="800" fill="#F8FAFC" letter-spacing="-1.2">EvoCrew</text>
+    <text x="98" y="68" font-size="16" font-weight="600" class="mono" fill="#818CF8" letter-spacing="1.6">AGENT TEAM HARNESS · v0.1 MIT</text>
+  </g>
+
+  <!-- Main headline -->
+  <text x="88" y="246" font-size="58" font-weight="800" fill="#F8FAFC" letter-spacing="-1.6">Tasks end. Teams stay.</text>
+  <text x="88" y="300" font-size="26" font-weight="400" fill="#CBD5E1">Long-lived, self-evolving AI agent teams backed by a durable</text>
+  <text x="88" y="338" font-size="26" font-weight="400" fill="#CBD5E1">PostgreSQL control plane, living contracts &amp; nightly consolidation.</text>
+
+  <!-- 4 Metric Cards -->
+  <g transform="translate(88, 404)">
+    <rect x="0" y="0" width="258" height="148" rx="16" fill="#111827" stroke="#334155" stroke-width="1.5"/>
+    <text x="24" y="40" font-size="13" font-weight="700" class="mono" fill="#818CF8">DRB-100 BASELINE</text>
+    <text x="24" y="96" font-size="46" font-weight="800" class="mono" fill="#F8FAFC">55.68%</text>
+    <text x="24" y="126" font-size="13.5" fill="#94A3B8">Untuned zero-start · 100/100 &gt; ref</text>
+
+    <rect x="282" y="0" width="258" height="148" rx="16" fill="#111827" stroke="#334155" stroke-width="1.5"/>
+    <text x="306" y="40" font-size="13" font-weight="700" class="mono" fill="#34D399">WARM EVOLUTION</text>
+    <text x="306" y="96" font-size="46" font-weight="800" class="mono" fill="#F8FAFC">1.78×</text>
+    <text x="306" y="126" font-size="13.5" fill="#94A3B8">Faster vs cold multi-agent team</text>
+
+    <rect x="564" y="0" width="258" height="148" rx="16" fill="#111827" stroke="#334155" stroke-width="1.5"/>
+    <text x="588" y="40" font-size="13" font-weight="700" class="mono" fill="#C4B5FD">INSIGHT LIFT</text>
+    <text x="588" y="96" font-size="46" font-weight="800" class="mono" fill="#F8FAFC">+1.79pp</text>
+    <text x="588" y="126" font-size="13.5" fill="#94A3B8">95% CI &gt; 0 · 2.51× unique URLs</text>
+
+    <rect x="846" y="0" width="258" height="148" rx="16" fill="#111827" stroke="#334155" stroke-width="1.5"/>
+    <text x="870" y="40" font-size="13" font-weight="700" class="mono" fill="#FBBF24">VERIFIED BASELINE</text>
+    <text x="870" y="96" font-size="46" font-weight="800" class="mono" fill="#F8FAFC">614</text>
+    <text x="870" y="126" font-size="13.5" fill="#94A3B8">Real PG, HTTP, SSE &amp; UI tests</text>
+  </g>
+
+  <!-- Footer -->
+  <text x="88" y="596" font-size="16" class="mono" fill="#64748B">github.com/Zuckli/evocrew</text>
+  <text x="1192" y="596" text-anchor="end" font-size="15" class="mono" fill="#64748B">TypeScript · Node 24 · PostgreSQL 17 · React</text>
+</svg>

@@ -1,0 +1,20 @@
+name: evocrew-dev-db
+services:
+  postgres:
+    image: postgres:17.7-bookworm
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: harness_dev
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "127.0.0.1:55491:5432"
+    volumes:
+      - ./scripts/init-dev-db.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - evocrew-dev-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d harness_dev"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+volumes:
+  evocrew-dev-pg:

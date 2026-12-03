@@ -1,0 +1,32 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: harness-config
+data:
+  DEMO_MODE: 'true'
+  ADAPTER_MODE: fixture
+  PI_ENGINE: fixture
+  HOST: 0.0.0.0
+  HARNESS_URL: http://harness:4200
+  DATA_DIR: /app/.data
+  DB_SCHEMA: harness
+  SERVE_WEB: 'true'
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: harness-secrets
+type: Opaque
+stringData:
+  # Replace in the target environment. This is not a working credential.
+  DATABASE_URL: postgres://harness:REPLACE_ME@postgres:5432/harness
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: harness-fixture-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi

@@ -1,0 +1,163 @@
+{
+  "name": "decision-unknown",
+  "description": "决策结果未知时不得伪造 project_id/team_id；仅 applied 携带已落地引用。",
+  "cases": [
+    {
+      "name": "accepts-outcome-unknown-decision",
+      "schema": "decisionViewSchema",
+      "valid": true,
+      "value": {
+        "decision_id": "dec_01HC1",
+        "revision": 1,
+        "conversation_id": "cnv_01HC1",
+        "message_id": "msg_01HC1",
+        "intent": "deliver_project",
+        "decision": "new_project",
+        "project_id": null,
+        "proposed_project_name": "demo",
+        "team_choice": {
+          "decision": "create",
+          "team_id": null,
+          "leader_id": null,
+          "member_strategy": "hire"
+        },
+        "rationale": "desensitized rationale",
+        "evidence_refs": [
+          {
+            "kind": "event",
+            "id": "evt_01HC1",
+            "version": null,
+            "digest": null
+          }
+        ],
+        "input_versions": {
+          "conversation_revision": 4,
+          "project_source_revisions": [],
+          "team_revisions": []
+        },
+        "confidence": 0.42,
+        "requires_user_confirm": true,
+        "confirmation_reasons": [
+          "low_confidence"
+        ],
+        "state": "proposed",
+        "supersedes": null,
+        "engine": "pi",
+        "fallback_reason": null
+      }
+    },
+    {
+      "name": "accepts-applied-decision-with-project",
+      "schema": "decisionViewSchema",
+      "valid": true,
+      "value": {
+        "decision_id": "dec_01HC2",
+        "revision": 2,
+        "conversation_id": "cnv_01HC1",
+        "message_id": "msg_01HC2",
+        "intent": "deliver_project",
+        "decision": "new_project",
+        "project_id": "prj_demo",
+        "proposed_project_name": "demo",
+        "team_choice": {
+          "decision": "create",
+          "team_id": null,
+          "leader_id": null,
+          "member_strategy": "hire"
+        },
+        "rationale": "desensitized rationale",
+        "evidence_refs": [
+          {
+            "kind": "event",
+            "id": "evt_01HC1",
+            "version": null,
+            "digest": null
+          }
+        ],
+        "input_versions": {
+          "conversation_revision": 5,
+          "project_source_revisions": [],
+          "team_revisions": [
+            {
+              "team_id": "tm_demo",
+              "revision": 9
+            }
+          ]
+        },
+        "confidence": 0.91,
+        "requires_user_confirm": false,
+        "confirmation_reasons": [],
+        "state": "applied",
+        "supersedes": null,
+        "engine": "rules",
+        "fallback_reason": "pi_timeout"
+      }
+    },
+    {
+      "name": "rejects-decision-with-unknown-state",
+      "schema": "decisionViewSchema",
+      "valid": false,
+      "note": "state 只能来自 DecisionState 枚举",
+      "value": {
+        "decision_id": "dec_01HC1",
+        "revision": 1,
+        "conversation_id": "cnv_01HC1",
+        "message_id": "msg_01HC1",
+        "intent": "deliver_project",
+        "decision": "new_project",
+        "project_id": null,
+        "proposed_project_name": "demo",
+        "team_choice": {
+          "decision": "create",
+          "team_id": null,
+          "leader_id": null,
+          "member_strategy": "hire"
+        },
+        "rationale": "desensitized rationale",
+        "evidence_refs": [
+          {
+            "kind": "event",
+            "id": "evt_01HC1",
+            "version": null,
+            "digest": null
+          }
+        ],
+        "input_versions": {
+          "conversation_revision": 4,
+          "project_source_revisions": [],
+          "team_revisions": []
+        },
+        "confidence": null,
+        "requires_user_confirm": true,
+        "confirmation_reasons": [],
+        "state": "committed",
+        "supersedes": null,
+        "engine": "rules",
+        "fallback_reason": null
+      }
+    },
+    {
+      "name": "decision-unknown-409-envelope",
+      "schema": "errorEnvelopeSchema",
+      "valid": true,
+      "value": {
+        "error": {
+          "code": "outcome_unknown",
+          "message": "decision application result unknown; reconcile before retry",
+          "retryable": false,
+          "request_id": "req_01HC3",
+          "source_error": null,
+          "details": {
+            "kind": "reconciliation",
+            "reconciliation": {
+              "operation_id": "op_01HC3",
+              "request_key": "dec_01HC1",
+              "observed_state": "outcome_unknown"
+            }
+          }
+        },
+        "status_url": "/v1/commands/cmd_01HC3"
+      }
+    }
+  ]
+}

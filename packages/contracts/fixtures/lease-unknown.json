@@ -1,0 +1,76 @@
+{
+  "name": "lease-unknown",
+  "description": "未知/失租 activation 必须 409 activation_lease_unknown，且 v1 claim_generation 不得作为 v2 字段通过。",
+  "cases": [
+    {
+      "name": "accepts-renew-with-lease-generation",
+      "schema": "renewActivationRequestSchema",
+      "valid": true,
+      "value": {
+        "lease_id": "ls_01HB1",
+        "lease_generation": 3,
+        "worker_incarnation_id": "inc_01HB1",
+        "ttl_ms": 30000
+      }
+    },
+    {
+      "name": "rejects-renew-with-v1-claim-generation",
+      "schema": "renewActivationRequestSchema",
+      "valid": false,
+      "note": "v1 claim_generation 必须由入口显式转换为 lease_generation",
+      "value": {
+        "lease_id": "ls_01HB1",
+        "claim_generation": 3,
+        "worker_incarnation_id": "inc_01HB1",
+        "ttl_ms": 30000
+      }
+    },
+    {
+      "name": "unknown-lease-409-envelope",
+      "schema": "errorEnvelopeSchema",
+      "valid": true,
+      "value": {
+        "error": {
+          "code": "execution_lease_fenced",
+          "message": "activation lease or generation not found",
+          "retryable": false,
+          "request_id": "req_01HB2",
+          "source_error": null,
+          "details": {
+            "kind": "none"
+          }
+        },
+        "status_url": null
+      }
+    },
+    {
+      "name": "accepts-member-execution-fence",
+      "schema": "executionFenceSchema",
+      "valid": true,
+      "value": {
+        "kind": "member",
+        "authority_epoch": "pe_01HB1",
+        "attempt_epoch": 2,
+        "binding_generation": 5,
+        "plan_digest": "sha256:0123456789abcdef0123456789abcdef",
+        "policy_version": 4,
+        "global_epoch": 11,
+        "project_epoch": 7
+      }
+    },
+    {
+      "name": "rejects-fence-without-kind",
+      "schema": "executionFenceSchema",
+      "valid": false,
+      "value": {
+        "authority_epoch": "pe_01HB1",
+        "attempt_epoch": 2,
+        "binding_generation": 5,
+        "plan_digest": "sha256:0123456789abcdef0123456789abcdef",
+        "policy_version": 4,
+        "global_epoch": 11,
+        "project_epoch": 7
+      }
+    }
+  ]
+}

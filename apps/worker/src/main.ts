@@ -1,0 +1,16 @@
+import Fastify from 'fastify';
+import { port, requireEnv } from '../../../packages/contracts/src/runtime/config.js';
+import { closeHttp } from '../../../packages/contracts/src/runtime/shutdown.js';
+import { HttpHarnessClient } from '../../api/src/client.js';
+import { DomainError } from '@harness/domain';
+import { configuredEngine } from './runtime.js';
+import { PiWorker } from './worker.js';
+const demo=process.env.DEMO_MODE==='true';
+const {engine,mode:engineMode,model}=await configuredEngine(process.env);
+const token=process.env.WORKER_TOKEN??(demo?'fixture-worker-token':undefined),transport=new HttpHarnessClient(process.env.HARNESS_URL??'http://127.0.0.1:4200',requireEnv(token,'WORKER_TOKEN'));
+const worker=new PiWorker(transport,engine,process.env.WORKER_ID??'worker',Number(process.env.LEASE_TTL_MS??300000));
+const health=Fastify({logger:false});let stopping=false,running:Promise<void>|null=null,lastContact=0,lastErrorAt=0;
+health.get('/health',async()=>({ok:true,engine:engineMode,model}));health.get('/ready',async(_r,reply)=>!stopping&&(running||Date.now()-lastContact<30000)?{ready:true,engine:engineMode,model}:reply.code(503).send({ready:false}));
+const timer=setInterval(()=>{if(stopping||running)return;running=worker.runOnce().then(()=>{lastContact=Date.now();}).catch(error=>{if(Date.now()-lastErrorAt>15000){console.error('worker activation not confirmed:',error instanceof DomainError?error.code:'execution_unavailable');lastErrorAt=Date.now();}}).finally(()=>{running=null;});},300);
+let closing=false;const stop=()=>{if(closing)return;closing=true;stopping=true;clearInterval(timer);worker.stop();void(async()=>{const deadline=setTimeout(()=>process.exit(1),12000);deadline.unref();try{const current=running as Promise<void>|null;if(current)await current;await closeHttp(health);}finally{clearTimeout(deadline);}})();};process.on('SIGTERM',stop);process.on('SIGINT',stop);
+await health.listen({host:process.env.HOST??'127.0.0.1',port:port(process.env.PORT,4300)});console.log(JSON.stringify({service:'worker',engine:engineMode,model}));

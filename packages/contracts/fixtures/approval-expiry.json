@@ -1,0 +1,134 @@
+{
+  "name": "approval-expiry",
+  "description": "审批到期不得由 Harness 伪造用户通过；202 outcome_unknown 之后落为 expired 需可回查。",
+  "cases": [
+    {
+      "name": "accepts-expired-approval-request-view",
+      "schema": "approvalRequestViewSchema",
+      "valid": true,
+      "value": {
+        "request_id": "apr_01H9A",
+        "revision": 2,
+        "project_id": "prj_demo",
+        "presentation_id": "prs_01H9A",
+        "presentation": {
+          "presentation_id": "prs_01H9A",
+          "project_id": "prj_demo",
+          "plan_revision": 3,
+          "plan_digest": "sha256:0123456789abcdef0123456789abcdef",
+          "kind": "execution",
+          "summary": "desensitized plan summary",
+          "steps": [],
+          "risks": [
+            "desensitized risk"
+          ],
+          "expected_effects": [
+            "create issue"
+          ],
+          "required_assets": [],
+          "global_epoch": 11,
+          "project_epoch": 7,
+          "policy_version": 4,
+          "source_revision": 12,
+          "published_at": "2025-01-06T08:00:00.000Z",
+          "expires_at": "2025-01-06T09:00:00.000Z",
+          "supersedes": null
+        },
+        "plan_digest": "sha256:0123456789abcdef0123456789abcdef",
+        "policy_version": 4,
+        "global_epoch": 11,
+        "project_epoch": 7,
+        "requested_actions": [
+          "plane.issue.update"
+        ],
+        "requested_targets": [
+          "plane.issue:issue_demo"
+        ],
+        "max_expires_at": 1736154000000,
+        "state": "expired",
+        "approval_id": null,
+        "resolution_reason": "expired_without_user_decision",
+        "allowed_actions": [
+          "view_runtime"
+        ]
+      }
+    },
+    {
+      "name": "accepts-outcome-unknown-202",
+      "schema": "approvalRequestDecisionResultSchema",
+      "valid": true,
+      "value": {
+        "confirmed": false,
+        "command_id": "cmd_01H9B",
+        "status_url": "/v1/commands/cmd_01H9B",
+        "status": "outcome_unknown"
+      }
+    },
+    {
+      "name": "rejects-expired-request-claiming-approved",
+      "schema": "approvalRequestViewSchema",
+      "valid": false,
+      "note": "expired 不得携带 approval_id",
+      "value": {
+        "request_id": "apr_01H9A",
+        "revision": 2,
+        "project_id": "prj_demo",
+        "presentation_id": "prs_01H9A",
+        "presentation": {
+          "presentation_id": "prs_01H9A",
+          "project_id": "prj_demo",
+          "plan_revision": 3,
+          "plan_digest": "sha256:0123456789abcdef0123456789abcdef",
+          "kind": "execution",
+          "summary": "desensitized plan summary",
+          "steps": [],
+          "risks": [],
+          "expected_effects": [],
+          "required_assets": [],
+          "global_epoch": 11,
+          "project_epoch": 7,
+          "policy_version": 4,
+          "source_revision": 12,
+          "published_at": "2025-01-06T08:00:00.000Z",
+          "expires_at": null,
+          "supersedes": null
+        },
+        "plan_digest": "sha256:0123456789abcdef0123456789abcdef",
+        "policy_version": 4,
+        "global_epoch": 11,
+        "project_epoch": 7,
+        "requested_actions": [
+          "plane.issue.update"
+        ],
+        "requested_targets": [
+          "plane.issue:issue_demo"
+        ],
+        "max_expires_at": 1736154000000,
+        "state": "approved_by_expiry",
+        "approval_id": "apv_01H9C",
+        "resolution_reason": null,
+        "allowed_actions": [
+          "view_runtime"
+        ]
+      }
+    },
+    {
+      "name": "rejects-rejection-without-reason",
+      "schema": "approvalRequestDecisionBodySchema",
+      "valid": false,
+      "value": {
+        "expected_request_revision": 2,
+        "plan_digest": "sha256:0123456789abcdef0123456789abcdef",
+        "policy_version": 4,
+        "decision": "rejected",
+        "expires_at": 1736154000000,
+        "actions": [
+          "plane.issue.update"
+        ],
+        "targets": [
+          "plane.issue:issue_demo"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,91 @@
+{
+  "name": "evocrew",
+  "version": "0.1.0",
+  "description": "EvoCrew — Long-lived, self-evolving AI agent team harness with a durable PostgreSQL control plane, living contracts, and nightly team consolidation.",
+  "license": "MIT",
+  "private": true,
+  "homepage": "https://github.com/Zuckli/evocrew#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Zuckli/evocrew.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Zuckli/evocrew/issues"
+  },
+  "keywords": [
+    "ai-agents",
+    "multi-agent",
+    "agent-harness",
+    "self-evolving-agents",
+    "deep-research",
+    "postgresql",
+    "typescript"
+  ],
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "npm run build -w @harness/web",
+    "dev:harness": "tsx apps/harness/src/main.ts",
+    "dev:api": "tsx apps/api/src/main.ts",
+    "dev:worker": "tsx apps/worker/src/main.ts",
+    "dev:web": "npm run dev -w @harness/web",
+    "db:migrate": "tsx packages/db/src/cli.ts",
+    "demo": "node scripts/demo.mjs",
+    "stack": "node scripts/stack.mjs",
+    "stack:plane": "node scripts/plane-fullstack.mjs",
+    "verify": "npm run typecheck && npm run build && npm test",
+    "smoke:real-model": "tsx scripts/smoke-real-model.ts",
+    "smoke:superagent": "tsx scripts/smoke-superagent.ts",
+    "smoke:self-evolution": "tsx scripts/smoke-self-evolution.ts",
+    "smoke:team-dream": "tsx scripts/smoke-team-dream.ts",
+    "bench:drb-zh": "tsx scripts/bench/drb-zh.ts",
+    "smoke:slurm": "tsx scripts/smoke-slurm.ts",
+    "pi:probe": "tsx scripts/pi-probe.ts",
+    "demo:real": "node scripts/demo-real.mjs",
+    "plane:probe": "tsx scripts/plane-probe.ts",
+    "plane:e2e": "tsx scripts/plane-e2e.ts",
+    "plane:write-e2e": "tsx scripts/plane-write-e2e.ts",
+    "demo:chat": "node scripts/demo-chat.mjs",
+    "smoke:leader-plan": "tsx scripts/smoke-leader-plan.ts",
+    "e2e:closure": "tsx scripts/e2e-closure.ts",
+    "check:multipod": "tsx scripts/multipod-check.ts",
+    "check:stack": "node scripts/stack-check.mjs",
+    "acceptance": "tsx scripts/acceptance/run.ts",
+    "e2e:browser": "node scripts/e2e-browser.mjs",
+    "agent-core:test": "vitest run packages/agent-core",
+    "agent-core:real": "tsx packages/agent-core/scripts/real-inference.ts",
+    "db:up": "docker compose -f compose.dev.yaml up -d",
+    "db:down": "docker compose -f compose.dev.yaml down"
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.4.0",
+    "fastify": "^5.6.0",
+    "pg": "^8.16.0",
+    "tsx": "^4.20.0",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.15.0",
+    "playwright": "^1.65.0",
+    "typescript": "^5.9.0",
+    "vitest": "^4.0.0"
+  },
+  "overrides": {
+    "@earendil-works/pi-coding-agent": {
+      "undici": "8.12.2",
+      "minimatch": "11.0.1"
+    },
+    "openai": {
+      "undici": "8.12.2"
+    }
+  }
+}

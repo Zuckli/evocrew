@@ -1,0 +1,26 @@
+import { z } from 'zod';
+import { resolve } from 'node:path';
+import { DEMO_ACTOR, actorSchema, parseJsonEnv, port } from '../../../packages/contracts/src/runtime/config.js';
+import { closeHttp } from '../../../packages/contracts/src/runtime/shutdown.js';
+import { buildApiApp } from './app.js';
+import { createBffOptions, type BffOptions } from './bff/index.js';
+import { StaticTokenAuthenticator } from './auth.js';
+import { HttpHarnessClient } from './client.js';
+import { serveWeb } from './static.js';
+const demo=process.env.DEMO_MODE==='true';
+const actors=parseJsonEnv(process.env.AUTH_TOKENS??(demo?JSON.stringify({[process.env.DEMO_USER_TOKEN??'demo-user-token']:DEMO_ACTOR}):undefined),z.record(z.string(),actorSchema),'AUTH_TOKENS');
+const connections=parseJsonEnv(process.env.HARNESS_CONNECTIONS??(demo?JSON.stringify({demo:{url:process.env.HARNESS_URL??'http://127.0.0.1:4200',token:process.env.INTERNAL_API_TOKEN??'fixture-api-token'}}):undefined),z.record(z.string(),z.object({url:z.url(),token:z.string().min(1)}).strict()),'HARNESS_CONNECTIONS');
+const harness=Object.fromEntries(Object.entries(connections).map(([tenant,c])=>[tenant,new HttpHarnessClient(c.url,c.token)]));
+const webhooks=process.env.PM_WEBHOOK_SOURCES?parseJsonEnv(process.env.PM_WEBHOOK_SOURCES,z.record(z.string(),z.object({tenant:z.string().min(1),secret:z.string().min(16),actor_id:z.string().min(1)}).strict()),'PM_WEBHOOK_SOURCES'):{};
+const workerHealth=process.env.WORKER_HEALTH_URL?async()=>{
+ const response=await fetch(process.env.WORKER_HEALTH_URL!,{signal:AbortSignal.timeout(1500)});if(!response.ok)throw new Error('worker health unavailable');
+ const health=z.object({ready:z.literal(true),engine:z.enum(['fixture','pi']),model:z.object({provider:z.string().min(1).max(300),id:z.string().min(1).max(300)})}).parse(await response.json());
+ return {engine:health.engine,model:health.model};
+}:undefined;
+const bffEnabled=process.env.BFF_ENABLED==='true'||['BFF_SIGNING_KEY','BFF_PLANE_URL','BFF_TENANT_MAP','BFF_SESSION_TTL_SECONDS','BFF_ALLOWED_ORIGINS'].some(name=>process.env[name]!==undefined);
+const bff:BffOptions|undefined=bffEnabled?createBffOptions({...process.env,HARNESS_CONNECTIONS:process.env.HARNESS_CONNECTIONS??JSON.stringify(connections)}):undefined;
+const app=buildApiApp({harness,auth:new StaticTokenAuthenticator(actors),webhooks,...(workerHealth?{workerHealth}:{}),...(bff?{bff}:{})});let stopping=false;
+app.get('/ready',async(_r,reply)=>{try{await Promise.all(Object.values(harness).map(c=>c.request('GET','/ready')));return {ready:!stopping};}catch{return reply.code(503).send({ready:false});}});
+if(process.env.SERVE_WEB==='true')await serveWeb(app,resolve(process.env.WEB_DIST??'apps/web/dist'));
+let closing=false;const stop=()=>{if(closing)return;closing=true;stopping=true;void closeHttp(app).catch(()=>{process.exitCode=1;});};process.on('SIGTERM',stop);process.on('SIGINT',stop);
+await app.listen({host:process.env.HOST??'127.0.0.1',port:port(process.env.PORT,4100)});console.log(`API listening; demo=${demo}`);

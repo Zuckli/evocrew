@@ -1,0 +1,270 @@
+{
+  "pairs": {
+    "warm-pi": {
+      "overall_score": {
+        "mean_a": 55.69,
+        "mean_b": 54.77,
+        "delta": 0.92,
+        "ci": [
+          -0.08,
+          1.82
+        ],
+        "wlt": [
+          8,
+          3,
+          1
+        ]
+      },
+      "comprehensiveness": {
+        "mean_a": 55.88,
+        "mean_b": 54.43,
+        "delta": 1.45,
+        "ci": [
+          0.13,
+          2.59
+        ],
+        "wlt": [
+          9,
+          3,
+          0
+        ]
+      },
+      "insight": {
+        "mean_a": 57.27,
+        "mean_b": 55.47,
+        "delta": 1.79,
+        "ci": [
+          0.72,
+          2.86
+        ],
+        "wlt": [
+          10,
+          2,
+          0
+        ]
+      },
+      "instruction_following": {
+        "mean_a": 55.66,
+        "mean_b": 55.14,
+        "delta": 0.52,
+        "ci": [
+          -0.54,
+          1.7
+        ],
+        "wlt": [
+          6,
+          6,
+          0
+        ]
+      },
+      "readability": {
+        "mean_a": 51.51,
+        "mean_b": 53.49,
+        "delta": -1.98,
+        "ci": [
+          -2.58,
+          -1.42
+        ],
+        "wlt": [
+          0,
+          12,
+          0
+        ]
+      }
+    },
+    "cold-pi": {
+      "overall_score": {
+        "mean_a": 55.19,
+        "mean_b": 54.77,
+        "delta": 0.42,
+        "ci": [
+          -0.13,
+          1.01
+        ],
+        "wlt": [
+          6,
+          6,
+          0
+        ]
+      },
+      "comprehensiveness": {
+        "mean_a": 55.22,
+        "mean_b": 54.43,
+        "delta": 0.8,
+        "ci": [
+          0.01,
+          1.6
+        ],
+        "wlt": [
+          8,
+          4,
+          0
+        ]
+      },
+      "insight": {
+        "mean_a": 56.43,
+        "mean_b": 55.47,
+        "delta": 0.96,
+        "ci": [
+          0.41,
+          1.57
+        ],
+        "wlt": [
+          10,
+          1,
+          1
+        ]
+      },
+      "instruction_following": {
+        "mean_a": 55.07,
+        "mean_b": 55.14,
+        "delta": -0.06,
+        "ci": [
+          -0.6,
+          0.53
+        ],
+        "wlt": [
+          4,
+          8,
+          0
+        ]
+      },
+      "readability": {
+        "mean_a": 52.35,
+        "mean_b": 53.49,
+        "delta": -1.14,
+        "ci": [
+          -1.64,
+          -0.63
+        ],
+        "wlt": [
+          1,
+          10,
+          1
+        ]
+      }
+    },
+    "warm-cold": {
+      "overall_score": {
+        "mean_a": 55.69,
+        "mean_b": 55.19,
+        "delta": 0.5,
+        "ci": [
+          -0.41,
+          1.26
+        ],
+        "wlt": [
+          9,
+          2,
+          1
+        ]
+      },
+      "comprehensiveness": {
+        "mean_a": 55.88,
+        "mean_b": 55.22,
+        "delta": 0.65,
+        "ci": [
+          -0.42,
+          1.59
+        ],
+        "wlt": [
+          9,
+          3,
+          0
+        ]
+      },
+      "insight": {
+        "mean_a": 57.27,
+        "mean_b": 56.43,
+        "delta": 0.83,
+        "ci": [
+          -0.15,
+          1.69
+        ],
+        "wlt": [
+          10,
+          2,
+          0
+        ]
+      },
+      "instruction_following": {
+        "mean_a": 55.66,
+        "mean_b": 55.07,
+        "delta": 0.58,
+        "ci": [
+          -0.39,
+          1.54
+        ],
+        "wlt": [
+          7,
+          3,
+          2
+        ]
+      },
+      "readability": {
+        "mean_a": 51.51,
+        "mean_b": 52.35,
+        "delta": -0.84,
+        "ci": [
+          -1.58,
+          -0.18
+        ],
+        "wlt": [
+          3,
+          9,
+          0
+        ]
+      }
+    }
+  },
+  "cite": {
+    "warm": {
+      "inline_mean": 183.5,
+      "uniq_mean": 90
+    },
+    "cold": {
+      "inline_mean": 128.3,
+      "uniq_mean": 66.3
+    },
+    "pi": {
+      "inline_mean": 90.3,
+      "uniq_mean": 35.8
+    }
+  },
+  "eff": {
+    "warm": {
+      "wall_mean": 26,
+      "wall_median": 26.6,
+      "wall_sum_h": 5.2,
+      "chars_mean": 78244,
+      "rework_mean": 1,
+      "rework_tasks": 6
+    },
+    "cold": {
+      "wall_mean": 46.2,
+      "wall_median": 46.1,
+      "wall_sum_h": 9.24,
+      "chars_mean": 48722,
+      "rework_mean": 0.58,
+      "rework_tasks": 3
+    },
+    "pi": {
+      "wall_mean": 8.9,
+      "wall_median": 8.3,
+      "wall_sum_h": 1.78,
+      "chars_mean": 38272
+    }
+  },
+  "lang": {
+    "ZH": {
+      "warm": 55.98,
+      "cold": 56.2,
+      "pi": 55.02
+    },
+    "EN": {
+      "warm": 55.41,
+      "cold": 54.17,
+      "pi": 54.53
+    }
+  }
+}

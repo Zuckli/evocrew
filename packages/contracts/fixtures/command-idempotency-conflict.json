@@ -1,0 +1,75 @@
+{
+  "name": "command-idempotency-conflict",
+  "description": "同一 idempotency_key 不同 payload_digest 必须 409；CreateProject 不得携带 expected_revision。",
+  "cases": [
+    {
+      "name": "accepts-update-workitem-with-expected-revision",
+      "schema": "commandEnvelopeV2Schema",
+      "valid": true,
+      "value": {
+        "schema_version": 2,
+        "kind": "PauseWorkItem",
+        "expected_revision": 4,
+        "payload": {
+          "workitem_id": "wi_demo",
+          "work_revision": 3,
+          "reason": "desensitized reason"
+        }
+      }
+    },
+    {
+      "name": "rejects-create-project-with-expected-revision",
+      "schema": "commandEnvelopeV2Schema",
+      "valid": false,
+      "note": "CreateProject 为创建语义，禁止 expected_revision",
+      "value": {
+        "schema_version": 2,
+        "kind": "CreateProject",
+        "expected_revision": 1,
+        "payload": {
+          "name": "demo",
+          "user_choice": "new"
+        }
+      }
+    },
+    {
+      "name": "idempotency-conflict-409-envelope",
+      "schema": "errorEnvelopeSchema",
+      "valid": true,
+      "value": {
+        "error": {
+          "code": "idempotency_payload_conflict",
+          "message": "idempotency key reused with different payload",
+          "retryable": false,
+          "request_id": "req_01H8X",
+          "source_error": null,
+          "details": {
+            "kind": "conflict",
+            "conflict": {
+              "entity_id": "prj_demo",
+              "expected_revision": 3,
+              "actual_revision": 4
+            }
+          }
+        },
+        "status_url": null
+      }
+    },
+    {
+      "name": "rejects-error-without-details-kind",
+      "schema": "errorEnvelopeSchema",
+      "valid": false,
+      "value": {
+        "error": {
+          "code": "idempotency_payload_conflict",
+          "message": "idempotency key reused with different payload",
+          "retryable": false,
+          "request_id": "req_01H8X",
+          "source_error": null,
+          "details": {}
+        },
+        "status_url": null
+      }
+    }
+  ]
+}

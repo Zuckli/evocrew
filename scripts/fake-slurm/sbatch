@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Fake Slurm submission. Simulates a queue with plain files so the adapter contract can be
+# exercised on machines without Slurm. State machine lives in $FAKE_SLURM_DIR/<job>.state,
+# progress comes from $FAKE_SLURM_STEPS (default PENDING,RUNNING,COMPLETED) consumed by sacct.
+set -u
+dir=${FAKE_SLURM_DIR:?FAKE_SLURM_DIR must point at a writable directory}
+mkdir -p "$dir" || exit 1
+printf 'sbatch %s\n' "$*" >>"$dir/calls.log" || exit 1
+
+name='' out='' script=''
+for arg in "$@"; do
+  case $arg in
+    --job-name=*) name=${arg#*=} ;;
+    --output=*) out=${arg#*=} ;;
+    --error=*) ;;
+    --parsable) ;;
+    --*) ;;
+    *) script=$arg ;;
+  esac
+done
+
+seq=$(cat "$dir/seq" 2>/dev/null || printf 0)
+seq=$((seq + 1))
+printf '%s' "$seq" >"$dir/seq"
+job=$((1000 + seq))
+
+printf '%s' "${FAKE_SLURM_INITIAL:-PENDING}" >"$dir/$job.state"
+printf '%s\t%s\t%s\n' "$name" "$out" "$script" >"$dir/$job.meta"
+printf '%s\n' "${FAKE_SLURM_STEPS:-PENDING,RUNNING,COMPLETED}" >"$dir/$job.steps"
+if [ -n "$out" ]; then
+  log=${out//%j/$job}
+  mkdir -p "$(dirname "$log")" 2>/dev/null || true
+  : >"$log"
+fi
+
+printf '%s\n' "$job"
+exit 0
