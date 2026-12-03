@@ -43,7 +43,6 @@ https://github.com/user-attachments/assets/0978e766-390a-4412-b63b-e972a407f221
 | **Memory Growth** | Unbounded prompt/RAG logs that drift or bloat | **Nightly consolidation** — keep shared team knowledge bounded, clean, and reusable |
 | **Execution Safety** | Unstructured tool loops & shared scratchpads | **Isolated sandboxes + shift-left verification** before anything is delivered |
 | **Control Plane** | In-memory loops lost on crash | **Durable control plane** — recover, resume, and safely coordinate concurrent work |
-| **Testability** | Prompt demos with few assertions | **614 automated tests** across real services, concurrency paths, and UI flows |
 
 ---
 
