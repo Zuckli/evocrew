@@ -31,8 +31,6 @@ Most multi-agent frameworks spin up disposable swarms that forget everything onc
 
 https://github.com/user-attachments/assets/0978e766-390a-4412-b63b-e972a407f221
 
-> *90-second concept launch film (also in the [`v0.1.0` Release](https://github.com/Zuckli/evocrew/releases/tag/v0.1.0)). The film shows the envisioned product UI; this repository ships the full runtime, durable control plane, and built-in workspace.*
-
 ---
 
 ## Why EvoCrew
