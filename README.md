@@ -29,7 +29,7 @@
 
 大多数 Multi-Agent 框架在每次任务时临时拉起一次性蜂群，任务一结束经验全部清零。EvoCrew 把 Agent 团队当作一个**持久化组织**：项目有终点，团队会留下——持续沉淀专长、共享经验，并在跨项目协作中越用越默契。
 
-https://github.com/user-attachments/assets/0978e766-390a-4412-b63b-e972a407f221
+https://github.com/user-attachments/assets/fed116fd-30e6-41f4-9328-f471b3b5082f
 
 ---
 
