@@ -29,6 +29,7 @@
 
 Most multi-agent frameworks spin up disposable swarms that forget everything once a task finishes. EvoCrew treats an agent team as a **durable organization**: projects finish, while team identities, distilled `SKILL.md` expertise, bounded team playbooks, and audit trails persist in PostgreSQL—and compound across tasks via nightly sleep consolidation (`__team_dream__`).
 
+https://github.com/user-attachments/assets/0978e766-390a-4412-b63b-e972a407f221
 
 > *90-second concept launch film (`evocrew-launch.mp4`, also in the [`v0.1.0` Release](https://github.com/Zuckli/evocrew/releases/tag/v0.1.0)). The film illustrates the envisioned UI concept; this repository ships the complete API/Harness/Worker runtime, PostgreSQL control plane, built-in React/Vite workspace in `apps/web`, and optional HTTP integration for Plane CE.*
 
