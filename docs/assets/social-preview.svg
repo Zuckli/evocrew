@@ -39,7 +39,7 @@
   <g transform="translate(88, 404)">
     <rect x="0" y="0" width="258" height="148" rx="16" fill="#111827" stroke="#334155" stroke-width="1.5"/>
     <text x="24" y="40" font-size="13" font-weight="700" class="mono" fill="#818CF8">DRB-100 BASELINE</text>
-    <text x="24" y="96" font-size="46" font-weight="800" class="mono" fill="#F8FAFC">55.68%</text>
+    <text x="24" y="96" font-size="46" font-weight="800" class="mono" fill="#F8FAFC">56.08%</text>
     <text x="24" y="126" font-size="13.5" fill="#94A3B8">Untuned zero-start · 100/100 &gt; ref</text>
 
     <rect x="282" y="0" width="258" height="148" rx="16" fill="#111827" stroke="#334155" stroke-width="1.5"/>

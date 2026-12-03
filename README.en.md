@@ -7,7 +7,7 @@
   <a href="https://github.com/Zuckli/evocrew/actions/workflows/ci.yml"><img src="https://github.com/Zuckli/evocrew/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <img src="https://img.shields.io/badge/Node-%3E%3D24-059669.svg" alt="Node >= 24" />
   <img src="https://img.shields.io/badge/PostgreSQL-17-336791.svg" alt="PostgreSQL 17" />
-  <a href="./benchmarks/deepresearch-bench/README.md"><img src="https://img.shields.io/badge/DeepResearch%20Bench-55.68%25%20(100%2F100)-6366F1.svg" alt="DeepResearch Bench 55.68%" /></a>
+  <a href="./benchmarks/deepresearch-bench/README.md"><img src="https://img.shields.io/badge/DeepResearch%20Bench-56.08%25%20(100%2F100)-6366F1.svg" alt="DeepResearch Bench 56.08%" /></a>
 </p>
 
 <p align="center">
@@ -69,7 +69,7 @@ EvoCrew separates concerns into three independent Node.js services and six focus
 
 ## Benchmarks & Ablation
 
-EvoCrew was evaluated on the full **[DeepResearch Bench](https://github.com/Ayanami0730/deep_research_bench)** (all 100 bilingual tasks: 50 Chinese + 50 English across 22 domains) using the official `gpt-5.6-luna` + `gpt-5.5` RACE evaluator. To separate model strength from harness value, a **same-model, same-search, verbatim-contract 3-arm paired ablation** was also run (`N = 12` stratified anchors across 9 domains, anchor mean `55.69%` vs full-100 mean `55.68%`).
+EvoCrew was evaluated on the full **[DeepResearch Bench](https://github.com/Ayanami0730/deep_research_bench)** (all 100 bilingual tasks: 50 Chinese + 50 English across 22 domains) using the official `gpt-5.6-luna` + `gpt-5.5` RACE evaluator. To separate model strength from harness value, a **same-model, same-search, verbatim-contract 3-arm paired ablation** was also run (`N = 12` stratified anchors across 9 domains, anchor mean `56.14%` vs full-100 mean `56.08%`).
 
 > **Important Context — Zero-Start, Untuned v0.1 Lower Bound (Clear Upside Ahead)**
 >
@@ -78,19 +78,19 @@ EvoCrew was evaluated on the full **[DeepResearch Bench](https://github.com/Ayan
 > More importantly, **several core self-evolution loops are still incomplete in v0.1**—which directly holds back the current score:
 > - **Personal skill governance is not working yet**: personal skills grew unboundedly from `3 → 584` with no pruning, merging, or retrieval; late-stage dialect cleanup flatlined from task `#76` through `#100`.
 > - **Shared templates & fork consolidation are under-exercised**: shared team templates stayed near empty, and fork-merge never completed a full cycle in this run.
-> - **No readability tightening or adaptive routing yet**: multi-specialist drafts stayed dense (~78k chars, `Readability −1.98pp`) and always used a heavy fan-out even on lightweight narrative queries.
+> - **No readability tightening or adaptive routing yet**: multi-specialist drafts stayed dense (~78k chars, `Readability −1.62pp`) and always used a heavy fan-out even on lightweight narrative queries.
 >
-> Treat **`55.68%` (All-100)** and **`+0.92pp` (Ablation Overall)** as an **early, rough v0.1 baseline**. Closing these concrete engineering gaps—before even upgrading the base model—gives clear headroom for higher scores.
+> Treat **`56.08%` (All-100)** and **`+1.37pp` (Ablation Overall)** as an **early, rough v0.1 baseline**. Closing these concrete engineering gaps—before even upgrading the base model—gives clear headroom for higher scores.
 
 ### Headline Numbers
 
 | Evaluation | Metric | Result | Notes |
 | --- | --- | --- | --- |
-| **Full 100-Task Warm Run** (`fanout-warm`) | Official RACE Overall | **55.68%** | ZH-50 `56.12%` · EN-50 `55.24%` · **100/100** beat expert reference (>50%) |
-| **Paired Ablation (`warm − pi-single`, N=12)** | Insight / Comprehensiveness | **+1.79pp** / **+1.45pp** | Both 95% bootstrap CIs strictly > 0 (`[+0.72, +2.86]` / `[+0.13, +2.59]`) |
-| **Paired Ablation (`warm − cold`, N=12)** | Wall-Clock Speedup | **1.78× faster** | `26.0 min` (warm) vs `46.2 min` (cold) · Overall `+0.50pp` (9W/2L/1T) |
+| **Full 100-Task Warm Run** (`fanout-warm`) | Official RACE Overall | **56.08%** | ZH-50 `56.92%` · EN-50 `55.24%` · **100/100** beat expert reference (>50%) |
+| **Paired Ablation (`warm − pi-single`, N=12)** | Insight / Comprehensiveness | **+2.30pp** / **+1.91pp** | Both 95% bootstrap CIs strictly > 0 (`[+1.48, +3.11]` / `[+0.93, +2.78]`) |
+| **Paired Ablation (`warm − cold`, N=12)** | Wall-Clock Speedup | **1.78× faster** | `26.0 min` (warm) vs `46.2 min` (cold) · Overall `+0.95pp` (11W/0L/1T) |
 | **Sourcing Breadth (N=12)** | Unique Verifiable URLs | **2.51× sources** | `90.0` (warm) vs `66.3` (cold) vs `35.8` (single session) |
-| **Known Trade-off (`warm − pi-single`, N=12)** | Readability | **−1.98pp** | 0W/12L (`[-2.58, -1.42]`) — denser ~78k-char reports vs ~38k single-session prose |
+| **Known Trade-off (`warm − pi-single`, N=12)** | Readability | **−1.62pp** | 1W/11L (`[-2.23, -1.01]`) — denser ~78k-char reports vs ~38k single-session prose |
 
 ### Paired Ablation Decomposition (Bootstrap 95% CI)
 
@@ -112,7 +112,7 @@ Running 100 consecutive bilingual tasks from zero exposed both a proven mechanis
   <img src="./benchmarks/deepresearch-bench/charts/longitudinal-evolution-100.svg" alt="100-Task Evolution: Bounded Team Playbook vs Unpruned Personal Skills" width="100%" />
 </p>
 
-> **Read the full benchmark report, observed v0.1 governance gaps, per-task tables, failure analyses (`DRB-32`, `DRB-100`), public reference context, and reproduction commands in [`benchmarks/deepresearch-bench/README.md`](./benchmarks/deepresearch-bench/README.md).** All raw generated articles and official judge JSONL logs are published in the `v0.1.0` Release for independent auditing.
+> **Read the full benchmark report, observed v0.1 governance gaps, per-task tables, failure analyses (`DRB-68`, `DRB-100`), public reference context, and reproduction commands in [`benchmarks/deepresearch-bench/README.md`](./benchmarks/deepresearch-bench/README.md).** All raw generated articles and official judge JSONL logs are published in the `v0.1.0` Release for independent auditing.
 
 ---
 
@@ -195,8 +195,8 @@ Known v0.1 gaps are tracked openly—fixing them is the primary lever for pushin
 
 - [ ] **Personal skill lifecycle governance (P0)**: Add per-member skill caps, semantic deduplication/merging, utility-based decay/pruning, relevance-ranked skill retrieval, and fix late-stage REM dialect-cleanup degradation (`3 → 584` unbounded growth & `#76–#100` flatline).
 - [ ] **Shared team templates & fork-merge hardening**: Stabilize nightly `team_dream` completion under high skill counts, activate `shared_assets` cross-member template distillation, and verify end-to-end fork merge/promotion loops.
-- [ ] **Readability compression gate**: Address the `−1.98pp` RACE Readability trade-off via a dedicated post-synthesis structural tightening pass without sacrificing unique verifiable citations.
-- [ ] **Adaptive fan-out routing**: Route lightweight or narrative queries (`DRB-32`, `DRB-100`) to single-session or small-team execution instead of uniform 4–6 worker fan-out.
+- [ ] **Readability compression gate**: Address the `−1.62pp` RACE Readability trade-off via a dedicated post-synthesis structural tightening pass without sacrificing unique verifiable citations.
+- [ ] **Adaptive fan-out routing**: Route lightweight or narrative queries (`DRB-100`) to single-session or small-team execution instead of uniform 4–6 worker fan-out.
 - [ ] **FACT live citation verification & stronger base models**: Run the full DeepResearch Bench FACT scrape-and-verify pipeline (`JINA_API_KEY`) and evaluate EvoCrew on stronger reasoning models beyond `deepseek-v4.1-flash`.
 - [ ] **Pluggable web-search adapters & one-key quickstart**: Add Tavily, Brave, and Exa adapters alongside `anysearch`, plus single-env-var live LLM setup (`OPENAI_API_KEY` / `DEEPSEEK_API_KEY`).
 

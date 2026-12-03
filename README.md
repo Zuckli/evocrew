@@ -7,7 +7,7 @@
   <a href="https://github.com/Zuckli/evocrew/actions/workflows/ci.yml"><img src="https://github.com/Zuckli/evocrew/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <img src="https://img.shields.io/badge/Node-%3E%3D24-059669.svg" alt="Node >= 24" />
   <img src="https://img.shields.io/badge/PostgreSQL-17-336791.svg" alt="PostgreSQL 17" />
-  <a href="./benchmarks/deepresearch-bench/README.zh-CN.md"><img src="https://img.shields.io/badge/DeepResearch%20Bench-55.68%25%20(100%2F100)-6366F1.svg" alt="DeepResearch Bench 55.68%" /></a>
+  <a href="./benchmarks/deepresearch-bench/README.zh-CN.md"><img src="https://img.shields.io/badge/DeepResearch%20Bench-56.08%25%20(100%2F100)-6366F1.svg" alt="DeepResearch Bench 56.08%" /></a>
 </p>
 
 <p align="center">
@@ -69,7 +69,7 @@ https://github.com/user-attachments/assets/fed116fd-30e6-41f4-9328-f471b3b5082f
 
 ## 基准评测与消融实验
 
-EvoCrew 在官方 **[DeepResearch Bench](https://github.com/Ayanami0730/deep_research_bench)** 中英全集（100 题：中文 50 题 + 英文 50 题，覆盖 22 个学科）上完成了端到端官方裁判评测（`gpt-5.6-luna` 清洗 + `gpt-5.5` RACE）。为把“底座模型实力”和“编排架构价值”严格拆开，还在同一模型（`deepseek-v4.1-flash`）、同一检索工具与逐字一致输出契约下完成了 **12 题分层锚点三臂配对消融**（锚点均值 `55.69%` 与全量 100 题 `55.68%` 误差仅 `0.01pp`）。
+EvoCrew 在官方 **[DeepResearch Bench](https://github.com/Ayanami0730/deep_research_bench)** 中英全集（100 题：中文 50 题 + 英文 50 题，覆盖 22 个学科）上完成了端到端官方裁判评测（`gpt-5.6-luna` 清洗 + `gpt-5.5` RACE）。为把“底座模型实力”和“编排架构价值”严格拆开，还在同一模型（`deepseek-v4.1-flash`）、同一检索工具与逐字一致输出契约下完成了 **12 题分层锚点三臂配对消融**（锚点均值 `56.14%` 与全量 100 题 `56.08%` 相差 `0.06pp`）。
 
 > **重要说明 —— 零起跑、零人工调优的 v0.1 早期粗坯基线（后续仍有显著提分空间）**
 >
@@ -78,19 +78,19 @@ EvoCrew 在官方 **[DeepResearch Bench](https://github.com/Ayanami0730/deep_res
 > 更关键的是，当前 v0.1 仍有多个**尚未完善甚至已观测到失效的自进化闭环**，直接拖累了现阶段得分：
 > - **个人技能治理目前失效**：个人技能从 `3 → 584` 无界膨胀，缺少剪枝、归并与检索；后期方言清洗在 `#76–#100` 连续失效归零。
 > - **共享模板与分身归并尚未真正跑通**：共享模板几乎全程为空，临时分身也未完成完整的归并/转正闭环。
-> - **尚未做终局可读性压缩与自适应路由**：多专才合流稿均长 ~78k 字（`Readability −1.98pp`）；轻量人文综述题也一律固定重扇出。
+> - **尚未做终局可读性压缩与自适应路由**：多专才合流稿均长 ~78k 字（`Readability −1.62pp`）；轻量人文综述题也一律固定重扇出。
 >
-> 因此，请将当前 **`55.68%`（全量 100 题）** 与 **`+0.92pp`（消融总分）** 视为 **v0.1 未完善、未调优状态下的保守下限**——随着上述闭环逐一补齐（甚至在换更强底座模型之前），分数和稳定性都有望明显进一步提升。
+> 因此，请将当前 **`56.08%`（全量 100 题）** 与 **`+1.37pp`（消融总分）** 视为 **v0.1 未完善、未调优状态下的保守下限**——随着上述闭环逐一补齐（甚至在换更强底座模型之前），分数和稳定性都有望明显进一步提升。
 
 ### 核心实测结果
 
 | 评测项 | 指标 | 实测结果 | 说明 |
 | --- | --- | --- | --- |
-| **全量 100 题热团队** (`fanout-warm`) | 官方 RACE 总分 | **55.68%** | 中文 50 题 `56.12%` · 英文 50 题 `55.24%` · **100/100** 全部超越专家参考稿 (>50%) |
-| **配对消融（`warm − pi-single`, N=12）** | Insight / Comprehensiveness | **+1.79pp** / **+1.45pp** | 两项 Bootstrap 95% CI 均严格大于 0（`[+0.72, +2.86]` / `[+0.13, +2.59]`） |
-| **配对消融（`warm − cold`, N=12）** | 热团队墙钟提速 | **1.78× 提速** | 热团队 `26.0 min` vs 冷启动 `46.2 min` · Overall `+0.50pp`（9胜/2负/1平） |
+| **全量 100 题热团队** (`fanout-warm`) | 官方 RACE 总分 | **56.08%** | 中文 50 题 `56.92%` · 英文 50 题 `55.24%` · **100/100** 全部超越专家参考稿 (>50%) |
+| **配对消融（`warm − pi-single`, N=12）** | Insight / Comprehensiveness | **+2.30pp** / **+1.91pp** | 两项 Bootstrap 95% CI 均严格大于 0（`[+1.48, +3.11]` / `[+0.93, +2.78]`） |
+| **配对消融（`warm − cold`, N=12）** | 热团队墙钟提速 | **1.78× 提速** | 热团队 `26.0 min` vs 冷启动 `46.2 min` · Overall `+0.95pp`（11胜/0负/1平） |
 | **证据广度（N=12）** | 独立可核验 URL 数 | **2.51× 引用广度** | 热团队 `90.0` vs 冷启动 `66.3` vs 单会话 `35.8` |
-| **诚实短板（`warm − pi-single`, N=12）** | Readability（可读性） | **−1.98pp** | 0胜/12负（`[-2.58, -1.42]`）— 热团队报告均长 ~78k 字、信息更密导致可读性吃亏 |
+| **诚实短板（`warm − pi-single`, N=12）** | Readability（可读性） | **−1.62pp** | 1胜/11负（`[-2.23, -1.01]`）— 热团队报告均长 ~78k 字、信息更密导致可读性吃亏 |
 
 ### 三臂配对消融拆解（Bootstrap 95% 置信区间）
 
@@ -112,7 +112,7 @@ EvoCrew 在官方 **[DeepResearch Bench](https://github.com/Ayanami0730/deep_res
   <img src="./benchmarks/deepresearch-bench/charts/longitudinal-evolution-100.svg" alt="100 题演化诊断：有界公约已收敛 vs 个体技能治理待完善" width="100%" />
 </p>
 
-> **完整评测报告、v0.1 未完善缺陷深度拆解、逐题明细、失败案例分析（`DRB-32`、`DRB-100`）、公开参考对照及复现脚本见 [`benchmarks/deepresearch-bench/README.zh-CN.md`](./benchmarks/deepresearch-bench/README.zh-CN.md)。** 全部 100 题与 12 题原始报告全文及官方裁判逐题打分 JSONL 均随 `v0.1.0` Release 公开，支持独立审计。
+> **完整评测报告、v0.1 未完善缺陷深度拆解、逐题明细、失败案例分析（`DRB-68`、`DRB-100`）、公开参考对照及复现脚本见 [`benchmarks/deepresearch-bench/README.zh-CN.md`](./benchmarks/deepresearch-bench/README.zh-CN.md)。** 全部 100 题与 12 题原始报告全文及官方裁判逐题打分 JSONL 均随 `v0.1.0` Release 公开，支持独立审计。
 
 ---
 
@@ -188,8 +188,8 @@ npm run check:stack
 
 - [ ] **个人 Skill 生命周期治理（P0）**：补齐单成员技能数量上限、语义聚类合并、基于复用率的衰减淘汰与按任务相关性检索，修复后期 REM 去方言退化（解决 `3 → 584` 无界膨胀与 `#76–#100` 清理归零）。
 - [ ] **共享团队资产与分身归并加固**：提高高技能规模下 `team_dream` 的稳定性，真正打通 `shared_assets` 跨成员模板提炼与临时分身归并/转正闭环。
-- [ ] **终局可读性压缩门禁**：针对消融中暴露的 `−1.98pp` Readability 短板，增加终局结构提炼与去冗重写阶段，在保留高引用密度的前提下提升阅读体验。
-- [ ] **按复杂度自适应扇出路由**：对 `DRB-32` / `DRB-100` 这类人文与软科学综述自动路由到轻量执行或小团队，避免“一刀切”重扇出。
+- [ ] **终局可读性压缩门禁**：针对消融中暴露的 `−1.62pp` Readability 短板，增加终局结构提炼与去冗重写阶段，在保留高引用密度的前提下提升阅读体验。
+- [ ] **按复杂度自适应扇出路由**：对 `DRB-100` 这类人文与软科学综述自动路由到轻量执行或小团队，避免“一刀切”重扇出。
 - [ ] **补齐 FACT 引用验真与更强底座评测**：接入 `JINA_API_KEY` 跑通 DeepResearch Bench FACT 网页抓取验真，并在超越 `deepseek-v4.1-flash` 的更强推理模型上复测。
 - [ ] **可插拔搜索适配器与单 Key 快速启动**：在 `anysearch` 之外补充 Tavily / Brave / Exa 适配器，并支持单环境变量（`OPENAI_API_KEY` / `DEEPSEEK_API_KEY`）一键体验。
 

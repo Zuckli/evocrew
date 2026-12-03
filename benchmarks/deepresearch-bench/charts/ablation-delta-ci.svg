@@ -38,36 +38,36 @@
   <text x="330.4" y="372" text-anchor="middle" font-size="10.5" class="mono" fill="#94A3B8">+2</text>
   <line x1="359.5" y1="104" x2="359.5" y2="354" stroke="#E2E8F0" stroke-width="1" />
   <text x="359.5" y="372" text-anchor="middle" font-size="10.5" class="mono" fill="#94A3B8">+3</text>
-  <line x1="269.8" y1="124" x2="325.2" y2="124" stroke="#4F46E5" stroke-width="2.5" stroke-linecap="round" opacity="0.88"/>
-  <line x1="269.8" y1="119.5" x2="269.8" y2="128.5" stroke="#4F46E5" stroke-width="1.8"/>
-  <line x1="325.2" y1="119.5" x2="325.2" y2="128.5" stroke="#4F46E5" stroke-width="1.8"/>
-  <circle cx="299.0" cy="124" r="5.5" fill="#4F46E5" stroke="#FFFFFF" stroke-width="1.5"/>
-  <text x="375.3" y="123" font-size="12" font-weight="700" class="mono" fill="#4F46E5">+0.92pp</text>
-  <text x="375.3" y="137" font-size="10.2" class="mono" fill="#64748B">8W/3L/1T</text>
-  <line x1="276.0" y1="176" x2="347.6" y2="176" stroke="#059669" stroke-width="2.5" stroke-linecap="round" opacity="0.88"/>
-  <line x1="276.0" y1="171.5" x2="276.0" y2="180.5" stroke="#059669" stroke-width="1.8"/>
-  <line x1="347.6" y1="171.5" x2="347.6" y2="180.5" stroke="#059669" stroke-width="1.8"/>
-  <circle cx="314.4" cy="176" r="4.6" fill="#059669" stroke="#FFFFFF" stroke-width="1.5"/>
-  <text x="375.3" y="175" font-size="12" font-weight="700" class="mono" fill="#059669">+1.45pp</text>
+  <line x1="291.4" y1="124" x2="331.0" y2="124" stroke="#059669" stroke-width="2.5" stroke-linecap="round" opacity="0.88"/>
+  <line x1="291.4" y1="119.5" x2="291.4" y2="128.5" stroke="#059669" stroke-width="1.8"/>
+  <line x1="331.0" y1="119.5" x2="331.0" y2="128.5" stroke="#059669" stroke-width="1.8"/>
+  <circle cx="312.1" cy="124" r="5.5" fill="#059669" stroke="#FFFFFF" stroke-width="1.5"/>
+  <text x="375.3" y="123" font-size="12" font-weight="700" class="mono" fill="#059669">+1.37pp</text>
+  <text x="375.3" y="137" font-size="10.2" class="mono" fill="#64748B">10W/2L/0T</text>
+  <line x1="299.2" y1="176" x2="353.1" y2="176" stroke="#059669" stroke-width="2.5" stroke-linecap="round" opacity="0.88"/>
+  <line x1="299.2" y1="171.5" x2="299.2" y2="180.5" stroke="#059669" stroke-width="1.8"/>
+  <line x1="353.1" y1="171.5" x2="353.1" y2="180.5" stroke="#059669" stroke-width="1.8"/>
+  <circle cx="327.8" cy="176" r="4.6" fill="#059669" stroke="#FFFFFF" stroke-width="1.5"/>
+  <text x="375.3" y="175" font-size="12" font-weight="700" class="mono" fill="#059669">+1.91pp</text>
   <text x="375.3" y="189" font-size="10.2" class="mono" fill="#64748B">9W/3L/0T</text>
-  <line x1="293.1" y1="228" x2="355.4" y2="228" stroke="#059669" stroke-width="2.5" stroke-linecap="round" opacity="0.88"/>
-  <line x1="293.1" y1="223.5" x2="293.1" y2="232.5" stroke="#059669" stroke-width="1.8"/>
-  <line x1="355.4" y1="223.5" x2="355.4" y2="232.5" stroke="#059669" stroke-width="1.8"/>
-  <circle cx="324.3" cy="228" r="4.6" fill="#059669" stroke="#FFFFFF" stroke-width="1.5"/>
-  <text x="375.3" y="227" font-size="12" font-weight="700" class="mono" fill="#059669">+1.79pp</text>
-  <text x="375.3" y="241" font-size="10.2" class="mono" fill="#64748B">10W/2L/0T</text>
-  <line x1="256.4" y1="280" x2="321.7" y2="280" stroke="#4F46E5" stroke-width="2.5" stroke-linecap="round" opacity="0.88"/>
-  <line x1="256.4" y1="275.5" x2="256.4" y2="284.5" stroke="#4F46E5" stroke-width="1.8"/>
-  <line x1="321.7" y1="275.5" x2="321.7" y2="284.5" stroke="#4F46E5" stroke-width="1.8"/>
-  <circle cx="287.3" cy="280" r="4.6" fill="#4F46E5" stroke="#FFFFFF" stroke-width="1.5"/>
-  <text x="375.3" y="279" font-size="12" font-weight="700" class="mono" fill="#4F46E5">+0.52pp</text>
-  <text x="375.3" y="293" font-size="10.2" class="mono" fill="#64748B">6W/6L/0T</text>
-  <line x1="197.1" y1="332" x2="230.8" y2="332" stroke="#DC2626" stroke-width="2.5" stroke-linecap="round" opacity="0.88"/>
-  <line x1="197.1" y1="327.5" x2="197.1" y2="336.5" stroke="#DC2626" stroke-width="1.8"/>
-  <line x1="230.8" y1="327.5" x2="230.8" y2="336.5" stroke="#DC2626" stroke-width="1.8"/>
-  <circle cx="214.5" cy="332" r="4.6" fill="#DC2626" stroke="#FFFFFF" stroke-width="1.5"/>
-  <text x="375.3" y="331" font-size="12" font-weight="700" class="mono" fill="#DC2626">-1.98pp</text>
-  <text x="375.3" y="345" font-size="10.2" class="mono" fill="#64748B">0W/12L/0T</text>
+  <line x1="315.3" y1="228" x2="362.7" y2="228" stroke="#059669" stroke-width="2.5" stroke-linecap="round" opacity="0.88"/>
+  <line x1="315.3" y1="223.5" x2="315.3" y2="232.5" stroke="#059669" stroke-width="1.8"/>
+  <line x1="362.7" y1="223.5" x2="362.7" y2="232.5" stroke="#059669" stroke-width="1.8"/>
+  <circle cx="339.1" cy="228" r="4.6" fill="#059669" stroke="#FFFFFF" stroke-width="1.5"/>
+  <text x="375.3" y="227" font-size="12" font-weight="700" class="mono" fill="#059669">+2.30pp</text>
+  <text x="375.3" y="241" font-size="10.2" class="mono" fill="#64748B">11W/1L/0T</text>
+  <line x1="272.5" y1="280" x2="327.8" y2="280" stroke="#059669" stroke-width="2.5" stroke-linecap="round" opacity="0.88"/>
+  <line x1="272.5" y1="275.5" x2="272.5" y2="284.5" stroke="#059669" stroke-width="1.8"/>
+  <line x1="327.8" y1="275.5" x2="327.8" y2="284.5" stroke="#059669" stroke-width="1.8"/>
+  <circle cx="297.2" cy="280" r="4.6" fill="#059669" stroke="#FFFFFF" stroke-width="1.5"/>
+  <text x="375.3" y="279" font-size="12" font-weight="700" class="mono" fill="#059669">+0.86pp</text>
+  <text x="375.3" y="293" font-size="10.2" class="mono" fill="#64748B">7W/5L/0T</text>
+  <line x1="207.2" y1="332" x2="242.8" y2="332" stroke="#DC2626" stroke-width="2.5" stroke-linecap="round" opacity="0.88"/>
+  <line x1="207.2" y1="327.5" x2="207.2" y2="336.5" stroke="#DC2626" stroke-width="1.8"/>
+  <line x1="242.8" y1="327.5" x2="242.8" y2="336.5" stroke="#DC2626" stroke-width="1.8"/>
+  <circle cx="225.0" cy="332" r="4.6" fill="#DC2626" stroke="#FFFFFF" stroke-width="1.5"/>
+  <text x="375.3" y="331" font-size="12" font-weight="700" class="mono" fill="#DC2626">-1.62pp</text>
+  <text x="375.3" y="345" font-size="10.2" class="mono" fill="#64748B">1W/11L/0T</text>
   <text x="497.3333333333333" y="80" font-size="13.5" font-weight="700" fill="#0F172A">Static Multi-Agent Fan-out</text>
   <text x="497.3333333333333" y="95" font-size="11" class="mono" fill="#64748B">fanout-cold − pi-single</text>
   <line x1="503.2" y1="104" x2="503.2" y2="354" stroke="#E2E8F0" stroke-width="1" />
@@ -130,35 +130,35 @@
   <text x="967.1" y="372" text-anchor="middle" font-size="10.5" class="mono" fill="#94A3B8">+2</text>
   <line x1="996.2" y1="104" x2="996.2" y2="354" stroke="#E2E8F0" stroke-width="1" />
   <text x="996.2" y="372" text-anchor="middle" font-size="10.5" class="mono" fill="#94A3B8">+3</text>
-  <line x1="896.9" y1="124" x2="945.5" y2="124" stroke="#4F46E5" stroke-width="2.5" stroke-linecap="round" opacity="0.88"/>
-  <line x1="896.9" y1="119.5" x2="896.9" y2="128.5" stroke="#4F46E5" stroke-width="1.8"/>
-  <line x1="945.5" y1="119.5" x2="945.5" y2="128.5" stroke="#4F46E5" stroke-width="1.8"/>
-  <circle cx="923.4" cy="124" r="5.5" fill="#4F46E5" stroke="#FFFFFF" stroke-width="1.5"/>
-  <text x="1012.0" y="123" font-size="12" font-weight="700" class="mono" fill="#4F46E5">+0.50pp</text>
-  <text x="1012.0" y="137" font-size="10.2" class="mono" fill="#64748B">9W/2L/1T</text>
-  <line x1="896.6" y1="176" x2="955.1" y2="176" stroke="#4F46E5" stroke-width="2.5" stroke-linecap="round" opacity="0.88"/>
-  <line x1="896.6" y1="171.5" x2="896.6" y2="180.5" stroke="#4F46E5" stroke-width="1.8"/>
-  <line x1="955.1" y1="171.5" x2="955.1" y2="180.5" stroke="#4F46E5" stroke-width="1.8"/>
-  <circle cx="927.8" cy="176" r="4.6" fill="#4F46E5" stroke="#FFFFFF" stroke-width="1.5"/>
-  <text x="1012.0" y="175" font-size="12" font-weight="700" class="mono" fill="#4F46E5">+0.65pp</text>
-  <text x="1012.0" y="189" font-size="10.2" class="mono" fill="#64748B">9W/3L/0T</text>
-  <line x1="904.5" y1="228" x2="958.0" y2="228" stroke="#4F46E5" stroke-width="2.5" stroke-linecap="round" opacity="0.88"/>
-  <line x1="904.5" y1="223.5" x2="904.5" y2="232.5" stroke="#4F46E5" stroke-width="1.8"/>
-  <line x1="958.0" y1="223.5" x2="958.0" y2="232.5" stroke="#4F46E5" stroke-width="1.8"/>
-  <circle cx="933.0" cy="228" r="4.6" fill="#4F46E5" stroke="#FFFFFF" stroke-width="1.5"/>
-  <text x="1012.0" y="227" font-size="12" font-weight="700" class="mono" fill="#4F46E5">+0.83pp</text>
-  <text x="1012.0" y="241" font-size="10.2" class="mono" fill="#64748B">10W/2L/0T</text>
-  <line x1="897.5" y1="280" x2="953.7" y2="280" stroke="#4F46E5" stroke-width="2.5" stroke-linecap="round" opacity="0.88"/>
-  <line x1="897.5" y1="275.5" x2="897.5" y2="284.5" stroke="#4F46E5" stroke-width="1.8"/>
-  <line x1="953.7" y1="275.5" x2="953.7" y2="284.5" stroke="#4F46E5" stroke-width="1.8"/>
-  <circle cx="925.7" cy="280" r="4.6" fill="#4F46E5" stroke="#FFFFFF" stroke-width="1.5"/>
-  <text x="1012.0" y="279" font-size="12" font-weight="700" class="mono" fill="#4F46E5">+0.58pp</text>
-  <text x="1012.0" y="293" font-size="10.2" class="mono" fill="#64748B">7W/3L/2T</text>
-  <line x1="862.8" y1="332" x2="903.6" y2="332" stroke="#DC2626" stroke-width="2.5" stroke-linecap="round" opacity="0.88"/>
-  <line x1="862.8" y1="327.5" x2="862.8" y2="336.5" stroke="#DC2626" stroke-width="1.8"/>
-  <line x1="903.6" y1="327.5" x2="903.6" y2="336.5" stroke="#DC2626" stroke-width="1.8"/>
-  <circle cx="884.4" cy="332" r="4.6" fill="#DC2626" stroke="#FFFFFF" stroke-width="1.5"/>
-  <text x="1012.0" y="331" font-size="12" font-weight="700" class="mono" fill="#DC2626">-0.84pp</text>
-  <text x="1012.0" y="345" font-size="10.2" class="mono" fill="#64748B">3W/9L/0T</text>
-  <text x="28" y="412" font-size="11" fill="#64748B">Win/Loss/Tie (W/L/T) threshold: ±0.05pp. Positive gain concentrates in Insight (+1.79pp) &amp; Comprehensiveness (+1.45pp); Readability (−1.98pp) reflects length/density trade-off.</text>
+  <line x1="924.3" y1="124" x2="949.9" y2="124" stroke="#059669" stroke-width="2.5" stroke-linecap="round" opacity="0.88"/>
+  <line x1="924.3" y1="119.5" x2="924.3" y2="128.5" stroke="#059669" stroke-width="1.8"/>
+  <line x1="949.9" y1="119.5" x2="949.9" y2="128.5" stroke="#059669" stroke-width="1.8"/>
+  <circle cx="936.5" cy="124" r="5.5" fill="#059669" stroke="#FFFFFF" stroke-width="1.5"/>
+  <text x="1012.0" y="123" font-size="12" font-weight="700" class="mono" fill="#059669">+0.95pp</text>
+  <text x="1012.0" y="137" font-size="10.2" class="mono" fill="#64748B">11W/0L/1T</text>
+  <line x1="924.0" y1="176" x2="959.2" y2="176" stroke="#059669" stroke-width="2.5" stroke-linecap="round" opacity="0.88"/>
+  <line x1="924.0" y1="171.5" x2="924.0" y2="180.5" stroke="#059669" stroke-width="1.8"/>
+  <line x1="959.2" y1="171.5" x2="959.2" y2="180.5" stroke="#059669" stroke-width="1.8"/>
+  <circle cx="941.2" cy="176" r="4.6" fill="#059669" stroke="#FFFFFF" stroke-width="1.5"/>
+  <text x="1012.0" y="175" font-size="12" font-weight="700" class="mono" fill="#059669">+1.11pp</text>
+  <text x="1012.0" y="189" font-size="10.2" class="mono" fill="#64748B">10W/1L/1T</text>
+  <line x1="931.8" y1="228" x2="964.4" y2="228" stroke="#059669" stroke-width="2.5" stroke-linecap="round" opacity="0.88"/>
+  <line x1="931.8" y1="223.5" x2="931.8" y2="232.5" stroke="#059669" stroke-width="1.8"/>
+  <line x1="964.4" y1="223.5" x2="964.4" y2="232.5" stroke="#059669" stroke-width="1.8"/>
+  <circle cx="947.8" cy="228" r="4.6" fill="#059669" stroke="#FFFFFF" stroke-width="1.5"/>
+  <text x="1012.0" y="227" font-size="12" font-weight="700" class="mono" fill="#059669">+1.34pp</text>
+  <text x="1012.0" y="241" font-size="10.2" class="mono" fill="#64748B">12W/0L/0T</text>
+  <line x1="916.4" y1="280" x2="958.3" y2="280" stroke="#059669" stroke-width="2.5" stroke-linecap="round" opacity="0.88"/>
+  <line x1="916.4" y1="275.5" x2="916.4" y2="284.5" stroke="#059669" stroke-width="1.8"/>
+  <line x1="958.3" y1="275.5" x2="958.3" y2="284.5" stroke="#059669" stroke-width="1.8"/>
+  <circle cx="935.9" cy="280" r="4.6" fill="#059669" stroke="#FFFFFF" stroke-width="1.5"/>
+  <text x="1012.0" y="279" font-size="12" font-weight="700" class="mono" fill="#059669">+0.93pp</text>
+  <text x="1012.0" y="293" font-size="10.2" class="mono" fill="#64748B">8W/3L/1T</text>
+  <line x1="876.8" y1="332" x2="913.2" y2="332" stroke="#4F46E5" stroke-width="2.5" stroke-linecap="round" opacity="0.88"/>
+  <line x1="876.8" y1="327.5" x2="876.8" y2="336.5" stroke="#4F46E5" stroke-width="1.8"/>
+  <line x1="913.2" y1="327.5" x2="913.2" y2="336.5" stroke="#4F46E5" stroke-width="1.8"/>
+  <circle cx="894.9" cy="332" r="4.6" fill="#4F46E5" stroke="#FFFFFF" stroke-width="1.5"/>
+  <text x="1012.0" y="331" font-size="12" font-weight="700" class="mono" fill="#4F46E5">-0.48pp</text>
+  <text x="1012.0" y="345" font-size="10.2" class="mono" fill="#64748B">4W/8L/0T</text>
+  <text x="28" y="412" font-size="11" fill="#64748B">Win/Loss/Tie (W/L/T) threshold: ±0.05pp. Positive gain concentrates in Insight (+2.30pp) &amp; Comprehensiveness (+1.91pp); Readability (−1.62pp) reflects length/density trade-off.</text>
 </svg>

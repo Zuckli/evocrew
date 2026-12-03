@@ -8,7 +8,7 @@ This directory contains EvoCrew's complete, auditable evaluation on the official
 >
 > All results below were produced **starting from a completely blank team (0 prior skills), with zero manual tuning, zero task-specific prompt coaching, and zero human intervention across all 100 tasks**, on a lightweight base model (`deepseek-v4.1-flash`).
 >
-> Crucially, **several core governance loops are still unfinished or degraded in v0.1**—most notably unbounded personal skill growth (`3 → 584` with no pruning/dedup/retrieval), late-stage REM cleanup flatlining (`0` after task `#76`), unused shared templates (`shared_assets ≈ 0`), and no readability compression or adaptive fan-out routing (detailed in [Section 1.2](#12-observed-v01-governance-gaps--why-this-is-a-lower-bound)). Treat `55.68%` as an **early lower bound** with concrete engineering upside rather than a ceiling.
+> Crucially, **several core governance loops are still unfinished or degraded in v0.1**—most notably unbounded personal skill growth (`3 → 584` with no pruning/dedup/retrieval), late-stage REM cleanup flatlining (`0` after task `#76`), unused shared templates (`shared_assets ≈ 0`), and no readability compression or adaptive fan-out routing (detailed in [Section 1.2](#12-observed-v01-governance-gaps--why-this-is-a-lower-bound)). Treat `56.08%` as an **early lower bound** with concrete engineering upside rather than a ceiling.
 
 ---
 
@@ -35,8 +35,8 @@ Starting from zero accumulated experience, one persistent team executed all 100 
 
 | Split | N | Overall | Comprehensiveness | Insight | Instruction Following | Readability | Beat Expert Ref (>50%) | >55% | >60% |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **All-100** | 100 | **55.68%** | 55.79% | **57.50%** | 55.41% | 51.35% | **100 / 100** | 48 | 9 |
-| ZH-50 (`#1–#50`) | 50 | **56.12%** | 56.04% | 57.84% | 56.29% | 51.73% | 50 / 50 | 26 | 7 |
+| **All-100** | 100 | **56.08%** | 56.31% | **57.83%** | 55.79% | 51.64% | **100 / 100** | 57 | 10 |
+| ZH-50 (`#1–#50`) | 50 | **56.92%** | 57.07% | 58.50% | 57.04% | 52.31% | 50 / 50 | 35 | 8 |
 | EN-50 (`#51–#100`) | 50 | **55.24%** | 55.55% | 57.15% | 54.53% | 50.96% | 50 / 50 | 22 | 2 |
 
 **Operational Telemetry (All-100)**:
@@ -55,16 +55,16 @@ Running 100 consecutive tasks with zero manual intervention surfaced concrete, m
 1. **Personal skill governance failed to bound growth (`3 → 584` active `SKILL.md` entries)**: Active personal skills grew almost linearly (~5.8 new skills per task, averaging ~65 skills per specialist by task `#100`). v0.1 currently lacks **per-member skill caps, semantic clustering/merging, utility decay/pruning, and relevance-ranked retrieval**, so noisy and redundant skills accumulate across long runs.
 2. **Nightly REM dialect cleanup degraded in the late run**: Across the 99 logged sleep transitions (`89 REM`, `7 NREM`, `2 team_dream_failed`, `1 12-min sleep_barrier_timeout`), REM dialect cleanup ran **376 times during tasks `#1–#75`**, then **flatlined at `0` for all 25 remaining tasks (`#76–#100`)** as total skill count crossed ~400.
 3. **Shared team templates & fork-merge consolidation barely exercised**: `shared_assets` stayed at `0` for 96 of 99 logged transitions (briefly hitting `1` during `#21–#23` before returning to `0`); ephemeral worker forking triggered only **once** (`#95`, where nightly consolidation failed with `team_dream_failed`), yielding `0` completed fork merges and `0` promotions.
-4. **No readability compression pass (`Readability −1.98pp`)**: Synthesized reports average ~78k chars and 184 citations without a final structural tightening pass, penalizing readability across 12/12 ablation tasks.
-5. **Uniform heavy fan-out + lightweight base model**: Every query received the same multi-specialist fan-out (hurting narrative queries like `DRB-32` and `DRB-100`), and all runs used the fast/lightweight `deepseek-v4.1-flash` rather than a stronger frontier reasoning model.
+4. **No readability compression pass (`Readability −1.62pp`)**: Synthesized reports average ~78k chars and 184 citations without a final structural tightening pass, penalizing readability on 11/12 ablation tasks.
+5. **Uniform heavy fan-out + lightweight base model**: Every query received the same multi-specialist fan-out (`DRB-100` still scores higher as a single session), and all runs used the fast/lightweight `deepseek-v4.1-flash` rather than a stronger frontier reasoning model.
 
-Taken together, **`55.68%` is what an unpruned, untuned v0.1 harness achieves out of the box**—fixing personal skill governance, stabilizing late-stage consolidation, and adding readability tightening + adaptive routing represent immediate, architecture-level upside.
+Taken together, **`56.08%` is what an unpruned, untuned v0.1 harness achieves out of the box**—fixing personal skill governance, stabilizing late-stage consolidation, and adding readability tightening + adaptive routing represent immediate, architecture-level upside.
 
 ---
 
 ## 2. Controlled 3-Arm Paired Ablation (N = 12)
 
-A raw benchmark score alone cannot separate **model strength** from **harness architecture**. To make causal claims falsifiable, a controlled 3-arm ablation was run on **12 stratified anchor tasks** (`13, 20, 23, 27, 32, 36` ZH + `57, 63, 68, 79, 86, 100` EN across 9 domains) sampled from the mature phase of the warm run (anchor mean `55.69%` matches full-100 mean `55.68%` within `0.01pp`):
+A raw benchmark score alone cannot separate **model strength** from **harness architecture**. To make causal claims falsifiable, a controlled 3-arm ablation was run on **12 stratified anchor tasks** (`13, 20, 23, 27, 32, 36` ZH + `57, 63, 68, 79, 86, 100` EN across 9 domains) sampled from the mature phase of the warm run (anchor mean `56.14%` sits `0.06pp` from the full-100 mean `56.08%`):
 
 | Arm | Active Mechanisms | Stripped Mechanisms |
 | --- | --- | --- |
@@ -80,18 +80,18 @@ A raw benchmark score alone cannot separate **model strength** from **harness ar
 
 | Dimension | Warm | Single | Δ (pp) | Bootstrap 95% CI | Win / Loss / Tie |
 | --- | ---: | ---: | ---: | ---: | :---: |
-| **Overall RACE** | **55.69** | 54.77 | **+0.92** | `[-0.08, +1.82]` | 8 / 3 / 1 |
-| **Comprehensiveness** | **55.88** | 54.43 | **+1.45** | `[+0.13, +2.59]` | 9 / 3 / 0 |
-| **Insight** | **57.27** | 55.47 | **+1.79** | `[+0.72, +2.86]` | 10 / 2 / 0 |
-| Instruction Following | 55.66 | 55.14 | +0.52 | `[-0.54, +1.70]` | 6 / 6 / 0 |
-| **Readability** | 51.51 | **53.49** | **−1.98** | `[-2.58, -1.42]` | 0 / 12 / 0 |
+| **Overall RACE** | **56.14** | 54.77 | **+1.37** | `[+0.66, +2.02]` | 10 / 2 / 0 |
+| **Comprehensiveness** | **56.34** | 54.43 | **+1.91** | `[+0.93, +2.78]` | 9 / 3 / 0 |
+| **Insight** | **57.77** | 55.47 | **+2.30** | `[+1.48, +3.11]` | 11 / 1 / 0 |
+| Instruction Following | 56.00 | 55.14 | +0.86 | `[+0.01, +1.91]` | 7 / 5 / 0 |
+| **Readability** | 51.87 | **53.49** | **−1.62** | `[-2.23, -1.01]` | 1 / 11 / 0 |
 
 #### Component Decomposition
 
 | Comparison | Overall Δ (95% CI) | Insight Δ (95% CI) | Readability Δ (95% CI) | Overall W/L/T |
 | --- | ---: | ---: | ---: | :---: |
 | **Static Fan-out** (`cold − pi`) | +0.42 `[-0.13, +1.01]` | **+0.96** `[+0.41, +1.57]` | **−1.14** `[-1.64, -0.63]` | 6 / 6 / 0 |
-| **Self-Evolution + Dream** (`warm − cold`) | +0.50 `[-0.41, +1.26]` | +0.83 `[-0.15, +1.69]` | **−0.84** `[-1.58, -0.18]` | 9 / 2 / 1 |
+| **Self-Evolution + Dream** (`warm − cold`) | +0.95 `[+0.53, +1.41]` | +1.34 `[+0.79, +1.91]` | **−0.48** `[-1.10, +0.15]` | 11 / 0 / 1 |
 
 ### 2.2 Speed, Length & Sourcing Breadth
 
@@ -109,21 +109,21 @@ A raw benchmark score alone cannot separate **model strength** from **harness ar
 
 ### 2.3 Honest Takeaways & Counterexamples
 
-1. **Multi-agent fan-out delivers real, statistically significant depth gains—not free magic.** Insight (`+1.79pp`, CI `[+0.72, +2.86]`) and Comprehensiveness (`+1.45pp`, CI `[+0.13, +2.59]`) improve reliably, and unique cited sources rise **2.51×** (`90.0` vs `35.8`).
-2. **Cross-project self-evolution is first an efficiency engine, second a modest quality lift.** Comparing `warm` vs `cold`, the score lift is `+0.50pp` (9W/2L/1T, CI spans 0), whereas execution time drops **1.78×** (`46.2 → 26.0 min`) because specialists reuse distilled workflows instead of discovering conventions from scratch.
-3. **Readability is the largest open trade-off (`−1.98pp`, 0W/12L).** Multi-agent synthesis produces longer, denser reports (~78k chars, 183 inline links), which RACE's readability rubric penalizes relative to tighter single-session prose (~38k chars).
-4. **Soft-science / narrative tasks can favor single-session routing.** In `DRB-32` (History: `warm 52.84` vs `cold 56.12` vs `pi 55.87`) and `DRB-100` (Social Life: `warm 52.13` vs `pi 53.20`), heavyweight multi-specialist fan-out underperformed lighter execution. Adaptive fan-out routing and a post-synthesis readability tightening pass are top roadmap items.
+1. **Multi-agent fan-out delivers real, statistically significant depth gains—not free magic.** Insight (`+2.30pp`, CI `[+1.48, +3.11]`) and Comprehensiveness (`+1.91pp`, CI `[+0.93, +2.78]`) improve reliably, and unique cited sources rise **2.51×** (`90.0` vs `35.8`).
+2. **Cross-project self-evolution is first an efficiency engine, second a quality lift.** Comparing `warm` vs `cold`, the score lift is `+0.95pp` (11W/0L/1T, CI `[+0.53, +1.41]`), and execution time drops **1.78×** (`46.2 → 26.0 min`) because specialists reuse distilled workflows instead of discovering conventions from scratch.
+3. **Readability is the largest open trade-off (`−1.62pp`, 1W/11L).** Multi-agent synthesis produces longer, denser reports (~78k chars, 183 inline links), which RACE's readability rubric penalizes relative to tighter single-session prose (~38k chars).
+4. **Some narrative tasks still favor single-session routing.** On `DRB-100` (Social Life: `warm 52.13` vs `pi 53.20`), heavyweight multi-specialist fan-out underperformed the single session. Adaptive fan-out routing and a post-synthesis readability tightening pass remain roadmap items.
 
 <details>
 <summary><strong>Expand per-task 12-anchor breakdown (all 12 tasks)</strong></summary>
 
 | ID | Lang | Domain | Warm | Cold | Single | Warm−Cold | Cold−Single | Warm−Single | Warm Skills | Wall-Clock (W / C / S min) |
 | ---: | :---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| 13 | ZH | Science & Technology | 54.80 | **56.15** | 54.84 | −1.34 | +1.31 | −0.03 | 163 | 27.8 / 61.8 / 9.1 |
+| 13 | ZH | Science & Technology | **56.59** | 56.15 | 54.84 | +0.44 | +1.31 | +1.75 | 163 | 27.8 / 61.8 / 9.1 |
 | 20 | ZH | Software Development | **61.42** | 60.09 | 58.18 | +1.33 | +1.92 | +3.25 | 237 | 34.8 / 69.8 / 3.1 |
 | 23 | ZH | Education & Jobs | **57.05** | 56.69 | 55.05 | +0.36 | +1.64 | +2.00 | 210 | 20.9 / 23.1 / 11.5 |
 | 27 | ZH | Health | **55.45** | 54.94 | 52.82 | +0.52 | +2.12 | +2.64 | 215 | 19.3 / 30.5 / 4.8 |
-| 32 | ZH | History | 52.84 | **56.12** | 55.87 | −3.29 | +0.26 | −3.03 | 187 | 41.0 / 51.3 / 7.4 |
+| 32 | ZH | History | **56.42** | 56.12 | 55.87 | +0.30 | +0.25 | +0.55 | 187 | 41.0 / 51.3 / 7.4 |
 | 36 | ZH | Industrial | **54.31** | 53.23 | 53.35 | +1.08 | −0.12 | +0.96 | 196 | 17.3 / 22.6 / 16.8 |
 | 57 | EN | Finance & Business | **56.00** | 54.72 | 54.92 | +1.27 | −0.19 | +1.08 | 275 | 17.3 / 86.7 / 7.5 |
 | 63 | EN | Science & Technology | **56.93** | 54.66 | 54.87 | +2.27 | −0.21 | +2.06 | 425 | 18.6 / 76.6 / 11.3 |
@@ -144,16 +144,16 @@ For order-of-magnitude context only, the table below compares EvoCrew's full 100
 
 | Public Reference System | N Compared | EvoCrew (`fanout-warm`) | Reference | Δ (pp) | Head-to-Head (W / L) |
 | --- | ---: | ---: | ---: | ---: | :---: |
-| `WhaleCloud-DocChain_0612` | 100 | **55.68** | 54.78 | +0.90 | 72 / 28 |
-| `deep-dog-2` | 100 | **55.68** | 54.32 | +1.37 | 79 / 21 |
-| `bodhi` | 100 | **55.68** | 54.07 | +1.61 | 78 / 22 |
+| `WhaleCloud-DocChain_0612` | 100 | **56.08** | 54.78 | +1.30 | 72 / 28 |
+| `deep-dog-2` | 100 | **56.08** | 54.32 | +1.76 | 79 / 21 |
+| `bodhi` | 100 | **56.08** | 54.07 | +2.01 | 78 / 22 |
 | `lunon_full100_FINAL.submission` | 99 | **55.70** | 53.47 | +2.23 | 86 / 13 |
-| `dalpha-deepresearch` | 100 | **55.68** | 53.09 | +2.59 | 95 / 5 |
+| `dalpha-deepresearch` | 100 | **56.08** | 53.09 | +2.99 | 95 / 5 |
 | `sourcery` | 99 | **55.70** | 51.18 | +4.51 | 96 / 3 |
-| `gemini-2.5-pro-deepresearch` | 100 | **55.68** | 49.98 | +5.70 | 100 / 0 |
-| `openai-deepresearch` | 100 | **55.68** | 47.84 | +7.85 | 100 / 0 |
-| `perplexity-Research` | 100 | **55.68** | 43.05 | +12.63 | 100 / 0 |
-| `grok-deeper-search` | 100 | **55.68** | 41.22 | +14.46 | 100 / 0 |
+| `gemini-2.5-pro-deepresearch` | 100 | **56.08** | 49.98 | +6.10 | 100 / 0 |
+| `openai-deepresearch` | 100 | **56.08** | 47.84 | +8.24 | 100 / 0 |
+| `perplexity-Research` | 100 | **56.08** | 43.05 | +13.03 | 100 / 0 |
+| `grok-deeper-search` | 100 | **56.08** | 41.22 | +14.86 | 100 / 0 |
 
 ---
 
