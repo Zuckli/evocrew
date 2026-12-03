@@ -27,11 +27,11 @@
 
 **EvoCrew** is an open-source, production-oriented harness for **long-lived, self-evolving AI agent teams**.
 
-Most multi-agent frameworks spin up disposable swarms that forget everything once a task finishes. EvoCrew treats an agent team as a **durable organization**: projects finish, while team identities, distilled `SKILL.md` expertise, bounded team playbooks, and audit trails persist in PostgreSQL—and compound across tasks via nightly sleep consolidation (`__team_dream__`).
+Most multi-agent frameworks spin up disposable swarms that forget everything once a task finishes. EvoCrew treats an agent team as a **durable organization**: projects finish, while the team stays—growing skills, sharing experience, and compounding across work.
 
 https://github.com/user-attachments/assets/0978e766-390a-4412-b63b-e972a407f221
 
-> *90-second concept launch film (`evocrew-launch.mp4`, also in the [`v0.1.0` Release](https://github.com/Zuckli/evocrew/releases/tag/v0.1.0)). The film illustrates the envisioned UI concept; this repository ships the complete API/Harness/Worker runtime, PostgreSQL control plane, built-in React/Vite workspace in `apps/web`, and optional HTTP integration for Plane CE.*
+> *90-second concept launch film (also in the [`v0.1.0` Release](https://github.com/Zuckli/evocrew/releases/tag/v0.1.0)). The film shows the envisioned product UI; this repository ships the full runtime, durable control plane, and built-in workspace.*
 
 ---
 
@@ -39,11 +39,11 @@ https://github.com/user-attachments/assets/0978e766-390a-4412-b63b-e972a407f221
 
 | Capability | Typical Multi-Agent Script | **EvoCrew** |
 | --- | --- | --- |
-| **Team Lifespan** | Ephemeral per run; cold-starts every task | **Persistent roster** — blanks graduate into specialists, reuse skills, and fork/merge on demand |
-| **Memory Growth** | Unbounded prompt/RAG logs that drift or bloat | **Nightly Team Dream (`__team_dream__`)** — NREM skips clean runs, REM strips dialect drift and bounds the `Team Playbook` to ≤2,000 chars |
-| **Execution Safety** | Unstructured tool loops & shared scratchpads | **Isolated CoW VFS sandboxes + Living Contracts** — shift-left `verify_command` checks, host-issued Action Slots, Leader-only commit authority |
-| **Control Plane** | In-memory loops lost on crash | **PostgreSQL authority** — 202 idempotent commands, CAS revisions, `SKIP LOCKED` leases, epoch fencing, persistent SSE resumption |
-| **Testability** | Prompt demos with few assertions | **614 automated tests** across real PostgreSQL, HTTP/SSE, Worker leases, React DOM flows & multi-process invariants |
+| **Team Lifespan** | Ephemeral per run; cold-starts every task | **Persistent teams** — members grow into specialists and stay across projects |
+| **Memory Growth** | Unbounded prompt/RAG logs that drift or bloat | **Nightly consolidation** — keep shared team knowledge bounded, clean, and reusable |
+| **Execution Safety** | Unstructured tool loops & shared scratchpads | **Isolated sandboxes + shift-left verification** before anything is delivered |
+| **Control Plane** | In-memory loops lost on crash | **Durable control plane** — recover, resume, and safely coordinate concurrent work |
+| **Testability** | Prompt demos with few assertions | **614 automated tests** across real services, concurrency paths, and UI flows |
 
 ---
 
@@ -78,10 +78,10 @@ EvoCrew was evaluated on the full **[DeepResearch Bench](https://github.com/Ayan
 >
 > These numbers come from a **completely blank team starting at zero prior skills, with zero manual tuning, zero prompt coaching, and zero human intervention across all 100 consecutive tasks**, running on a fast, lightweight base model (`deepseek-v4.1-flash`).
 >
-> More importantly, **several core governance loops are visibly incomplete in v0.1**—which directly holds back the current score:
-> - **Personal skill governance is not working yet**: active `SKILL.md` entries grew unboundedly from `3 → 584` (~65 per specialist) with no pruning, semantic merging, decay, or relevance retrieval, and nightly REM dialect cleanup flatlined at `0` from task `#76` through `#100`.
-> - **Shared team templates & fork consolidation are under-exercised**: `shared_assets` stayed near `0`, and ephemeral fork-merge never completed a full merge/promotion cycle in this run.
-> - **No readability tightening or adaptive routing yet**: multi-specialist synthesis emits dense ~78k-char drafts (`Readability −1.98pp`) and fans out uniformly even on lightweight narrative queries (`DRB-32`, `DRB-100`).
+> More importantly, **several core self-evolution loops are still incomplete in v0.1**—which directly holds back the current score:
+> - **Personal skill governance is not working yet**: personal skills grew unboundedly from `3 → 584` with no pruning, merging, or retrieval; late-stage dialect cleanup flatlined from task `#76` through `#100`.
+> - **Shared templates & fork consolidation are under-exercised**: shared team templates stayed near empty, and fork-merge never completed a full cycle in this run.
+> - **No readability tightening or adaptive routing yet**: multi-specialist drafts stayed dense (~78k chars, `Readability −1.98pp`) and always used a heavy fan-out even on lightweight narrative queries.
 >
 > Treat **`55.68%` (All-100)** and **`+0.92pp` (Ablation Overall)** as an **early, rough v0.1 baseline**. Closing these concrete engineering gaps—before even upgrading the base model—gives clear headroom for higher scores.
 
@@ -109,7 +109,7 @@ EvoCrew was evaluated on the full **[DeepResearch Bench](https://github.com/Ayan
 
 ### 100-Task Longitudinal Evolution: What Worked vs. What Still Needs Governance
 
-Running 100 consecutive bilingual tasks from zero exposed both a proven mechanism and the #1 open engineering gap side by side: nightly Team Dream consolidation successfully kept the shared `Team Playbook` stably bounded at **595–979 chars** (strictly under its 2,000-char ceiling), whereas **personal `SKILL.md` governance failed to bound growth (`3 → 584` linearly)** and REM dialect cleanup flatlined after task `#76`:
+Running 100 consecutive bilingual tasks from zero exposed both a proven mechanism and the #1 open engineering gap side by side: shared team knowledge stayed stably bounded at **595–979 chars** (under its 2,000-char ceiling), whereas **personal skill files grew unboundedly (`3 → 584`)** and late-stage dialect cleanup flatlined after task `#76`:
 
 <p align="center">
   <img src="./benchmarks/deepresearch-bench/charts/longitudinal-evolution-100.svg" alt="100-Task Evolution: Bounded Team Playbook vs Unpruned Personal Skills" width="100%" />
@@ -135,8 +135,8 @@ Open **<http://127.0.0.1:4100>** and sign in with the local demo token `demo-use
 
 Walk through the full control loop:
 1. Open the seeded project → **Approvals** to review and approve the plan scope.
-2. **Work Items** → click **Request Execution** → watch the Worker claim a lease, run, and publish a snapshot.
-3. Accept the work item → **Acceptance** to accept project delivery (team & member identities persist afterward).
+2. **Work Items** → click **Request Execution** → watch the team execute and publish a result.
+3. Accept the work item → **Acceptance** to finish project delivery (the team remains after the project ends).
 
 Stop cleanly while keeping demo data:
 
