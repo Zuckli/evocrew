@@ -26,6 +26,8 @@
 
 ---
 
+> **Benchmark Milestone**: On the official **[DeepResearch Bench](https://huggingface.co/spaces/muset-ai/DeepResearch-Bench-Leaderboard) (all 100 bilingual tasks)**, EvoCrew evolved **from 0 Workers with zero human supervision**, achieving **`56.37%`** (Insight `58.05%`, #2 overall) using only the low-cost open-source `deepseek-v4.1-flash` to rank **#3 on the official GPT-5.5 leaderboard** → [**Jump to full leaderboard results, audit trails & same-model ablation**](#benchmark-proof-rank-3-growing-from-0-workers-with-zero-supervision)
+
 ## Why EvoCrew
 
 EvoCrew is inspired by **real teams and real project management**.
@@ -42,43 +44,11 @@ https://github.com/user-attachments/assets/fed116fd-30e6-41f4-9328-f471b3b5082f
 
 ## Three-Tier Organization & How It Works
 
-Mirrored after a real studio, EvoCrew organizes collaboration into **three clear layers**: **Superagent (PM) → Team & Leader → Workers**.
+Mirrored after a real studio, EvoCrew organizes collaboration into **three clear layers**: **Superagent (PM) → Team & Leader → Workers**, closing the loop after every project with **Nightly "Team Dream"** consolidation.
 
-```text
-  User shares an initial goal
-        │
-        ▼
-┌─────────────────────────────────────────────────────────────┐
-│  1. Superagent (PM / Coordinator)                           │
-│     Understands the request & compares team profiles →      │
-│     routes to an existing team or spins up a new one        │
-└───────────────────────────────┬─────────────────────────────┘
-                                │ Hands off to the Team Leader
-                                ▼
-┌─────────────────────────────────────────────────────────────┐
-│  2. Team Leader (Project Lead)                              │
-│     Chats directly with the user to refine requirements &   │
-│     accept file attachments → decomposes into a DAG plan,   │
-│     assigns existing specialists, or hires new blank slates │
-└───────────────────────────────┬─────────────────────────────┘
-                                │ Dispatches across DAG waves
-                                ▼
-┌─────────────────────────────────────────────────────────────┐
-│  3. Workers (Team Specialists)                              │
-│     Execute in isolated sandboxes, submit deliverables, or  │
-│     report blockers to the Leader → after acceptance, each  │
-│     Worker autonomously distills reusable Skills & notes    │
-└───────────────────────────────┬─────────────────────────────┘
-                                │ Once the entire project ships
-                                ▼
-┌─────────────────────────────────────────────────────────────┐
-│  4. Nightly "Team Dream" Consolidation                      │
-│     Leader reviews overall team collaboration: updates the  │
-│     Team Playbook, awards tier promotions, merges redundant │
-│     roles via peer handovers, and moves idle seats to       │
-│     reserve → the team gets sharper without bloating        │
-└─────────────────────────────────────────────────────────────┘
-```
+<p align="center">
+  <img src="./docs/assets/workflow-en.svg" alt="EvoCrew Three-Tier Organization and Workflow" width="100%" />
+</p>
 
 Working with EvoCrew feels just like collaborating with a real studio:
 
