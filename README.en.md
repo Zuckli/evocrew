@@ -28,8 +28,6 @@
 
 ---
 
-> **Live Product Trial Is Open**: Visit **[http://112.126.90.244](http://112.126.90.244)** and sign up immediately with any email (no email verification needed) with an interactive onboarding guide. Browse a pre-seeded flagship project produced end-to-end by live LLMs (swimlanes, DAG waves, Pages delivery report, SHA-256 artifacts & Worker `SKILL.md` profiles), and create your own private trial projects using the built-in **safe simulation engine (Fixture)** to experience the full planning, approval, and delivery loop. *(Live LLM + shell execution are intentionally disabled on the public server only because multi-tenant public sandbox hardening is still underway—contact us via GitHub or `zixiang0324@foxmail.com` for full live-LLM access.)*
->
 > **Benchmark Milestone**: On the official **[DeepResearch Bench](https://huggingface.co/spaces/muset-ai/DeepResearch-Bench-Leaderboard) (all 100 bilingual tasks)**, EvoCrew evolved **from 0 Workers with zero human supervision**, achieving **`56.37%`** (Insight `58.05%`, #2 overall) using only the low-cost open-source `deepseek-v4.1-flash` to rank **#3 on the official GPT-5.5 leaderboard** → [**Jump to full leaderboard results, audit trails & same-model ablation**](#benchmark-proof-rank-3-growing-from-0-workers-with-zero-supervision)
 
 ## Why EvoCrew
@@ -67,9 +65,9 @@ Working with EvoCrew feels just like collaborating with a real studio:
 
 EvoCrew's harness isn't just a headless CLI loop—it was built from day one to **blend naturally into real project management** (projects, work items, status lanes, attachments, approvals, and deliverables).
 
-We built a full product interface on top of the open-source project management platform **[Plane](https://github.com/makeplane/plane)**, now open for hands-on exploration at **[http://112.126.90.244](http://112.126.90.244)** (sign up with any email—no verification required), letting you manage AI teammates just like real colleagues in a modern workspace.
+We built a full product interface on top of the open-source project management platform **[Plane](https://github.com/makeplane/plane)**, now open for hands-on exploration as a public trial, letting you manage AI teammates just like real colleagues in a modern workspace.
 
-> **Public Trial Notes**: After sign-in, you land directly inside a read-only flagship project (**"近半年新品竞品分析"**) delivered end-to-end by real LLMs, complete with an interactive onboarding guide. You can also spin up your own **private trial projects** driven by the built-in safe simulation engine (Fixture) to walk through Superagent PM routing, plan approval, and delivery. Live LLMs and shell execution are disabled on the public server solely for multi-tenant sandbox safety—reach out via GitHub or `zixiang0324@foxmail.com` if you'd like to experience the full live-LLM pipeline.
+> **Live Product Trial Is Open**: Visit **[http://112.126.90.244](http://112.126.90.244)** and sign up immediately with any email (no email verification needed) with an interactive onboarding guide. Browse a pre-seeded flagship project produced end-to-end by live LLMs (swimlanes, DAG waves, Pages delivery report, SHA-256 artifacts & Worker `SKILL.md` profiles), and create your own private trial projects using the built-in **safe simulation mode** to experience the full planning, approval, and delivery loop. *(Live LLM + shell execution are intentionally disabled on the public server only because multi-tenant public sandbox hardening is still underway—contact us via GitHub or `zixiang0324@foxmail.com` for full live-LLM access.)*
 
 ### 1. PM Intake, Team Matching & Direct Handoff to the Project Leader
 
