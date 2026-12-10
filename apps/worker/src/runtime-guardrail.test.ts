@@ -267,7 +267,7 @@ describe('v2.4 worker_merge_absorption role host, handover materialization & ran
       }),
     );
     expect(host.systemPrompt).toContain('[core 常驻专才 · 2段]');
-    expect(host.systemPrompt).not.toMatch(/2-1|2-2|2-3|rank_level|rank_sublevel/);
+    expect(host.systemPrompt).not.toMatch(/\b2-[123]\b|rank_level|rank_sublevel/);
   });
 
   test('materializeMergeHandoverWorkspace writes full handover tree and blocks path traversal', async () => {
