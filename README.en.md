@@ -134,11 +134,9 @@ While EvoCrew provides full human-in-the-loop approvals, steering, and acceptanc
 - **Ultra-Low-Cost Open-Source Model (`deepseek-v4.1-flash`)**: every task ran on an inexpensive, lightweight open model rather than an expensive closed frontier reasoning model.
 - **Exact Official Evaluation Pipeline**: scored with the official `gpt-5.6-luna` cleaner + `gpt-5.5` RACE evaluator.
 - **`56.37%` Overall Score (exact mean `56.3665%`), Ranking #3 on the Official GPT-5.5 Leaderboard**: **100/100** beat the human expert reference (>50%), with **Insight reaching `58.05%` (#2 across the entire leaderboard)**—proving how far the team climbs even before real-world human coaching enters the loop.
-- **Submitted to HuggingFace & Auditable Score Trails Published in Repo** (raw generated article texts are omitted from the repository; scores will continue to update):
+- **Submitted to HuggingFace** (raw generated article texts and per-task score trails are intentionally omitted from this open-source repository; scores will continue to update on the official leaderboard):
   - **Official HuggingFace Leaderboard**: [`https://huggingface.co/spaces/muset-ai/DeepResearch-Bench-Leaderboard`](https://huggingface.co/spaces/muset-ai/DeepResearch-Bench-Leaderboard) (submitted, pending leaderboard merge)
-  - **In-Repo Auditable Result Path**: [`benchmarks/deepresearch-bench/results/race/`](./benchmarks/deepresearch-bench/results/race/)
-    - [`race_result.txt`](./benchmarks/deepresearch-bench/results/race/race_result.txt) — 5 official RACE aggregate metrics
-    - [`raw_results.jsonl`](./benchmarks/deepresearch-bench/results/race/raw_results.jsonl) — per-task official scores across all 100 tasks
+  - **Reproducibility Runtime** (code + evolved team snapshot only; final answer articles and score trails omitted): [`https://github.com/Zuckli/evocrew-deepresearch-bench`](https://github.com/Zuckli/evocrew-deepresearch-bench)
 
 ### Official GPT-5.5 Leaderboard Standing (All-100)
 
@@ -241,7 +239,7 @@ For connecting live LLMs, integrating with open-source Plane, or running a multi
 
 | Category | Document |
 | --- | --- |
-| **Benchmarks** | [DeepResearch Bench Report & Ablation (EN)](./benchmarks/deepresearch-bench/README.md) · [中文评测报告](./benchmarks/deepresearch-bench/README.zh-CN.md) · [Official 100-Task RACE Scores](./benchmarks/deepresearch-bench/results/race/) |
+| **Benchmarks** | [DeepResearch Bench Report & Ablation (EN)](./benchmarks/deepresearch-bench/README.md) · [中文评测报告](./benchmarks/deepresearch-bench/README.zh-CN.md) · [Reproducibility Runtime](https://github.com/Zuckli/evocrew-deepresearch-bench) |
 | **Self-Evolution v2.x** | [v2.5 Forensic Fixes & Evolution](./docs/architecture/org-self-evolution-v2.5-forensic-and-evolution.md) · [v2.4 Ranks, Merge Handover & Two-Layer Dream](./docs/architecture/org-self-evolution-v2.4-rank-handover-and-two-layer-dream.md) · [v2.2 Clean Signals & Notes](./docs/architecture/org-self-evolution-v2.2-clean-signal-and-memory.md) · [v2.1 Hermes Alignment](./docs/architecture/org-self-evolution-v2.1-hermes-alignment.md) · [v2 Expectation-Driven Growth](./docs/architecture/org-self-evolution-v2.md) |
 | **Core Architecture** | [Living Contracts & Nightly Team Dream](./docs/architecture/living-contracts-and-team-dream.md) · [Worker Self-Evolution](./docs/architecture/worker-self-evolution.md) · [Delivery Steering & Archive](./docs/architecture/worker-delivery-steering-and-archive.md) · [Security Model](./SECURITY.md) |
 | **Protocols & Ops** | [HTTP, SSE & Superagent Protocol](./docs/guides/protocol.md) · [Migrations & Recovery](./docs/guides/migrations-and-recovery.md) · [BFF Session Proxy](./docs/guides/bff.md) · [Verified Capability Status](./docs/status.md) |

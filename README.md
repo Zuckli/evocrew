@@ -134,11 +134,9 @@ EvoCrew 参照真实组织的协作方式，设计了清晰的**三层结构**�
 - **仅使用非常便宜的开源模型 `deepseek-v4.1-flash`**：无需昂贵的闭源旗舰推理模型，以极低推理成本跑完全部 100 题。
 - **严格复现官方测评体系**：使用与官方榜单完全一致的评测管线（`gpt-5.6-luna` 清洗 + `gpt-5.5` RACE 官方裁判）。
 - **跑出 `56.37%` 高分（精确均值 `56.3665%`），位列官方 GPT-5.5 榜单第 3 名**：100/100 题全部超越人类专家参考稿（>50%），其中 **Insight（洞察力）高达 `58.05%`（全榜第 2）**。这意味着——**哪怕在完全没人教、从 0 起步的极限评测里都能打到榜单第 3，在真实生产有人类持续反馈加持下更具潜力。**
-- **分数结果已提交 HuggingFace 官方榜单，并在本仓库公开可核验明细**（原始生成文章正文未纳入仓库，后续迭代成绩将持续更新）：
+- **分数结果已提交 HuggingFace 官方榜单**（原始生成文章与逐题评分明细不纳入本开源仓库；后续迭代成绩将随榜单更新）：
   - **HuggingFace 官方榜单**：[`https://huggingface.co/spaces/muset-ai/DeepResearch-Bench-Leaderboard`](https://huggingface.co/spaces/muset-ai/DeepResearch-Bench-Leaderboard)（已提交，待榜单合并展示）
-  - **本仓库可审计结果路径**：[`benchmarks/deepresearch-bench/results/race/`](./benchmarks/deepresearch-bench/results/race/)
-    - [`race_result.txt`](./benchmarks/deepresearch-bench/results/race/race_result.txt) — 官方口径五项总分汇总
-    - [`raw_results.jsonl`](./benchmarks/deepresearch-bench/results/race/raw_results.jsonl) — 100 题逐题官方评分明细
+  - **评测复现运行时（不含最终答卷与评分明细）**：[`https://github.com/Zuckli/evocrew-deepresearch-bench`](https://github.com/Zuckli/evocrew-deepresearch-bench)
 
 ### 官方 GPT-5.5 排行榜对照（All-100）
 
@@ -241,7 +239,7 @@ npm run demo         # 启动本地三服务，访问 http://127.0.0.1:4100
 
 | 分类 | 文档 |
 | --- | --- |
-| **基准评测** | [DeepResearch Bench 完整评测与消融（中文）](./benchmarks/deepresearch-bench/README.zh-CN.md) · [English Report](./benchmarks/deepresearch-bench/README.md) · [100 题官方评分目录](./benchmarks/deepresearch-bench/results/race/) |
+| **基准评测** | [DeepResearch Bench 完整评测与消融（中文）](./benchmarks/deepresearch-bench/README.zh-CN.md) · [English Report](./benchmarks/deepresearch-bench/README.md) · [复现运行时（不含答卷）](https://github.com/Zuckli/evocrew-deepresearch-bench) |
 | **组织自进化设计** | [v2.5 法医诊断与演进](./docs/architecture/org-self-evolution-v2.5-forensic-and-evolution.md) · [v2.4 段-级体系、自主交接合岗与两层做梦](./docs/architecture/org-self-evolution-v2.4-rank-handover-and-two-layer-dream.md) · [v2.2 洁净信号与笔记目录](./docs/architecture/org-self-evolution-v2.2-clean-signal-and-memory.md) · [v2.1 Hermes 对齐](./docs/architecture/org-self-evolution-v2.1-hermes-alignment.md) · [v2 期望驱动成长链](./docs/architecture/org-self-evolution-v2.md) |
 | **核心架构** | [活契约与夜间团队做梦](./docs/architecture/living-contracts-and-team-dream.md) · [Worker 技能自进化](./docs/architecture/worker-self-evolution.md) · [交付导控与归档](./docs/architecture/worker-delivery-steering-and-archive.md) · [安全模型](./SECURITY.md) |
 | **协议与运维** | [HTTP / SSE 与 Superagent 协议](./docs/guides/protocol.md) · [数据库迁移与恢复](./docs/guides/migrations-and-recovery.md) · [BFF 会话代理](./docs/guides/bff.md) · [当前已验证能力清单](./docs/status.md) |

@@ -12,9 +12,9 @@
 > - **从第 1 道题、0 个 Worker 开始从 0 成长**：零预置员工、零前置技能，从第 1 题起按需现雇白板、在真实任务中自发沉淀 `SKILL.md` 与工作笔记并成长为专才，跨项目复利沉淀组织经验与分工协作。
 > - **极低成本开源底座模型**：全部 100 题均运行于轻量、极低成本的开源模型 **`deepseek-v4.1-flash`**（无需昂贵闭源旗舰推理模型）。
 > - **与官方完全一致的评测体系**：严格采用官方 DeepResearch Bench 评测管线（`gpt-5.6-luna` 清洗 + `gpt-5.5` RACE 裁判，`MAX_OUTPUT_TOKENS=64000`）。
-> - **结果已提交官方 HuggingFace 排行榜并随本仓库公开可审计明细**：
+> - **结果已提交官方 HuggingFace 排行榜**（原始答卷与逐题评分明细刻意不纳入本开源仓库）：
 >   - 官方 HuggingFace 榜单：[`muset-ai/DeepResearch-Bench-Leaderboard`](https://huggingface.co/spaces/muset-ai/DeepResearch-Bench-Leaderboard)（已提交，待榜单合并更新）
->   - 本仓库可审计结果路径：**[`benchmarks/deepresearch-bench/results/race/`](./results/race/)**（包含 `race_result.txt` 五项总分汇总与 `raw_results.jsonl` 逐题分；原始文章正文未纳入本开源仓库，后续迭代成绩将持续更新）
+>   - 评测复现运行时（仅含代码与成型团队快照）：[`Zuckli/evocrew-deepresearch-bench`](https://github.com/Zuckli/evocrew-deepresearch-bench)
 
 ---
 
@@ -28,13 +28,13 @@
 | **人工监督 / 干预** | **完全为零** —— 零人工反馈监督、零榜单刷题提示词、零中途人工改写 |
 | **官方裁判链路** | 与官方完全一致：`gpt-5.6-luna` 清洗 + `gpt-5.5` RACE 官方裁判（`MAX_OUTPUT_TOKENS=64000`） |
 | **官方榜单路径** | [HuggingFace · `muset-ai/DeepResearch-Bench-Leaderboard`](https://huggingface.co/spaces/muset-ai/DeepResearch-Bench-Leaderboard) |
-| **本仓库可审计路径** | [`results/race/`](./results/race/)（`race_result.txt` / `raw_results.jsonl`，不含文章原文）与 [`results/`](./results/)（12 题同模型配对消融明细） |
+| **评测复现运行时** | [`Zuckli/evocrew-deepresearch-bench`](https://github.com/Zuckli/evocrew-deepresearch-bench)（仅含代码与成型团队快照；最终答卷与评分明细不纳入仓库） |
 
 ---
 
 ## 1. 官方 100 题评测成绩与排行榜对比（56.37% · 排名第 3）
 
-### 1.1 五项核心得分（`results/race/race_result.txt`）
+### 1.1 五项核心得分
 
 | 子集 | 题数 N | Overall | Comprehensiveness | Insight | Instruction Following | Readability | 超越专家参考稿 (>50%) | >55% | >60% |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -165,13 +165,7 @@ benchmarks/deepresearch-bench/
 │   ├── ablation-delta-ci.svg          # 12 题三臂配对消融森林图（95% CI）
 │   ├── efficiency-vs-quality.svg      # 质量 × 耗时 × 独立引用源对比
 │   └── longitudinal-evolution-100.svg # 100 题基线纵向演化图
-├── results/
-│   ├── race/                          # ★ 官方 100 题评测结果（56.37% · 排名第 3，不含文章原文）
-│   │   ├── race_result.txt            # 五项官方口径汇总分
-│   │   └── raw_results.jsonl          # 100 题逐题官方评分明细
-│   ├── ablation12-per-task.json       # 12 题三臂消融逐题明细
-│   ├── ablation12-pair-stats.json     # 配对差值、95% CI 与胜负统计
-│   └── h2h-reference.json             # 历史参考系统逐题对照
 └── scripts/
     └── generate-charts.mjs            # 确定性 SVG 图表生成脚本
 ```
+

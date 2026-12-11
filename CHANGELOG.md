@@ -29,8 +29,8 @@ Major organizational self-evolution upgrade (**Org Self-Evolution v2.0 → v2.5*
 - **3D Runtime Guardrails & Upgraded Research Tooling (`apps/worker/src/runtime-guardrail.ts`, `packages/role-extensions`)**:
   - Added per-attempt hard wall-clock caps (40m / 15m / 10m), one-shot 75% soft steer, and composite stagnation loop detection; anchored bash `TMPDIR` inside `.work_tmp/`.
   - Added `academic_search`, `blocked-sources`, and upgraded `deep_read` (45s timeout, HTML data/PDF link discovery, `action="download"` raw file storage, URL check ledger), plus shift-left static lint on `submit_deliverable` (empty files, `[TBD]`, verified `403/404` dead URLs) and conditional `bash` 403/404 soft friction.
-- **DeepResearch Bench Rank #3 Milestone (`benchmarks/deepresearch-bench/results/race/`)**:
-  - Published auditable score trails for our **`56.37%`** (`56.3665%` exact mean; Insight **`58.05%`**) 100-task GPT-5.5 RACE result on `deepseek-v4.1-flash` (`race_result.txt`, `raw_results.jsonl`; raw articles excluded), ranking **#3** on the official HuggingFace leaderboard.
+- **DeepResearch Bench Rank #3 Milestone**:
+  - Reported **`56.37%`** (`56.3665%` exact mean; Insight **`58.05%`**) 100-task GPT-5.5 RACE result on `deepseek-v4.1-flash`, ranking **#3** on the official HuggingFace leaderboard (raw articles and per-task score trails intentionally omitted from this open-source repository).
 
 ### Fixed
 

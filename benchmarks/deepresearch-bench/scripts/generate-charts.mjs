@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Generate publication-grade SVG charts for EvoCrew's DeepResearch Bench evaluation
- * directly from the sanitized JSON/CSV artifacts in `../results/`.
+ * from local JSON/CSV artifacts in `../results/` (those score trails are intentionally
+ * NOT shipped in this open-source repository; keep them locally if you regenerate charts).
  *
  * Usage:
  *   node benchmarks/deepresearch-bench/scripts/generate-charts.mjs

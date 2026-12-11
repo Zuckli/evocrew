@@ -12,9 +12,9 @@ This directory contains EvoCrew's complete, auditable evaluation on the official
 > - **Growing from 0 Workers Starting at Task #1**: zero pre-seeded staff and zero prior skills; starting from the very first task, the team hired fresh blank slates on demand, organically distilled `SKILL.md` skills and working notes, promoted specialists across projects, and reorganized itself autonomously.
 > - **Ultra-Low-Cost Open-Source Base Model**: every task ran on the lightweight, inexpensive open model **`deepseek-v4.1-flash`** rather than an expensive closed frontier reasoning model.
 > - **100% Official Evaluation Pipeline**: evaluated with the exact official DeepResearch Bench judge stack (`gpt-5.6-luna` cleaner + `gpt-5.5` RACE judge, `MAX_OUTPUT_TOKENS=64000`).
-> - **Submitted to Official HuggingFace Leaderboard + Full Auditable Score Trails in Repo**:
+> - **Submitted to Official HuggingFace Leaderboard** (raw articles and per-task score trails are intentionally omitted from this open-source repository):
 >   - Official HuggingFace Leaderboard: [`muset-ai/DeepResearch-Bench-Leaderboard`](https://huggingface.co/spaces/muset-ai/DeepResearch-Bench-Leaderboard) (submitted, pending leaderboard merge)
->   - Auditable in-repo result path: **[`benchmarks/deepresearch-bench/results/race/`](./results/race/)** (`race_result.txt` aggregate metrics and per-task `raw_results.jsonl`; raw generated article texts are omitted from the git repo; scores will continue to update with ongoing runs)
+>   - Reproducibility runtime (code + evolved team snapshot only): [`Zuckli/evocrew-deepresearch-bench`](https://github.com/Zuckli/evocrew-deepresearch-bench)
 
 ---
 
@@ -28,13 +28,13 @@ This directory contains EvoCrew's complete, auditable evaluation on the official
 | **Human Supervision During Eval** | **Zero** — all human feedback, task-specific coaching, and mid-run intervention disabled during benchmark evaluation |
 | **Official Judge Pipeline** | Identical to official leaderboard: `gpt-5.6-luna` cleaner + `gpt-5.5` RACE judge (`MAX_OUTPUT_TOKENS=64000`) |
 | **Official Leaderboard** | [HuggingFace · `muset-ai/DeepResearch-Bench-Leaderboard`](https://huggingface.co/spaces/muset-ai/DeepResearch-Bench-Leaderboard) |
-| **Auditable Result Paths** | [`results/race/`](./results/race/) (`race_result.txt` / `raw_results.jsonl`, excluding raw article text) & [`results/`](./results/) (12-task same-model paired ablation) |
+| **Reproducibility Runtime** | [`Zuckli/evocrew-deepresearch-bench`](https://github.com/Zuckli/evocrew-deepresearch-bench) (code + evolved team snapshot; final answer articles and score trails omitted) |
 
 ---
 
 ## 1. Official All-100 Evaluation & Leaderboard Context (56.37% · Rank #3)
 
-### 1.1 Five Official RACE Metrics (`results/race/race_result.txt`)
+### 1.1 Five Official RACE Metrics
 
 | Split | N | Overall | Comprehensiveness | Insight | Instruction Following | Readability | Beat Expert Ref (>50%) | >55% | >60% |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -188,13 +188,7 @@ benchmarks/deepresearch-bench/
 │   ├── ablation-delta-ci.svg          # 12-task 3-arm forest plot with 95% CI
 │   ├── efficiency-vs-quality.svg      # Quality × wall-clock × unique URLs
 │   └── longitudinal-evolution-100.svg # 100-task baseline trajectory
-├── results/
-│   ├── race/                          # ★ Official All-100 RACE scores (56.37% · Rank #3; raw articles omitted)
-│   │   ├── race_result.txt            # 5 official RACE aggregate metrics
-│   │   └── raw_results.jsonl          # Per-task official scores (N=100)
-│   ├── ablation12-per-task.json       # 12-task 3-arm raw metrics
-│   ├── ablation12-pair-stats.json     # Paired deltas, 95% CI & W/L/T stats
-│   └── h2h-reference.json             # Public leaderboard reference comparison
 └── scripts/
     └── generate-charts.mjs            # Deterministic SVG chart generator
 ```
+

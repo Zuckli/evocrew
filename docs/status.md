@@ -17,7 +17,7 @@
 
 - **脚本路径**：`npm run e2e:closure`（真 PG + 真 HTTP + 真模型）→ 规划 / 派发 / 执行 / 验收全链路闭环。
 - **DeepResearch Bench 100 题官方 GPT-5.5 评测**：
-  - 全量 100 题成绩（评测全程零人工介入、`deepseek-v4.1-flash`、从 0 个 Worker 起步）：**`56.37%`**（精确均值 `56.3665%`；Comp `56.62%` / Insight **`58.05%`** / Inst `56.06%` / Read `52.00%`；100/100 >50%），排名官方 GPT-5.5 榜单 **第 3**，可审计结果见 [`benchmarks/deepresearch-bench/results/race/`](../benchmarks/deepresearch-bench/results/race/)。
+  - 全量 100 题成绩（评测全程零人工介入、`deepseek-v4.1-flash`、从 0 个 Worker 起步）：**`56.37%`**（精确均值 `56.3665%`；Comp `56.62%` / Insight **`58.05%`** / Inst `56.06%` / Read `52.00%`；100/100 >50%），排名官方 GPT-5.5 榜单 **第 3**；最终答卷与逐题评分明细不纳入本开源仓库，复现运行时见 [`Zuckli/evocrew-deepresearch-bench`](https://github.com/Zuckli/evocrew-deepresearch-bench)。
   - 12 题同底座三臂配对消融：Overall `+1.37pp`、Insight `+2.30pp`、热团队 `1.78×` 提速、`2.51×` 独立 URL。
 
 ## 3. 接口与鉴权
@@ -46,7 +46,7 @@
 
 ## 7. 尚未完成 / 未验证（不得当作通过）
 
-1. **v2.5 持续刷新 100 题评测**：基于 v2.5 完整架构的长程评测仍在持续推进，后续成绩将继续更新至 `benchmarks/deepresearch-bench/results/race/`。
+1. **v2.5 持续刷新 100 题评测**：基于 v2.5 完整架构的长程评测仍在持续推进，后续成绩将随官方榜单更新（最终答卷与逐题评分明细不纳入本开源仓库）。
 2. **FACT 网页引用验真**：尚未接入 `JINA_API_KEY` 跑通 DeepResearch Bench FACT 网页抓取验真链路。
 3. **按复杂度自适应扇出路由**：简单/轻叙事型任务尚未自动切换至轻量团队或单会话。
 4. **真实作业后端（Slurm / K8s）与多 Pod 压测**：Slurm 契约已在 `fake-slurm` 验证，真集群联调、多 Pod 生产压测与公平性配额尚未在真实生产集群完成。
