@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/PostgreSQL-17-336791.svg" alt="PostgreSQL 17" />
   <a href="./benchmarks/deepresearch-bench/README.zh-CN.md"><img src="https://img.shields.io/badge/DeepResearch%20Bench-56.37%25%20%233%20(deepseek--v4.1--flash)-6366F1.svg" alt="DeepResearch Bench 56.37% Rank #3" /></a>
   <a href="https://huggingface.co/spaces/muset-ai/DeepResearch-Bench-Leaderboard"><img src="https://img.shields.io/badge/%F0%9F%A4%97%20Leaderboard-Rank%20%233%20(GPT--5.5)-F59E0B.svg" alt="HuggingFace Leaderboard Rank #3" /></a>
-  <a href="http://112.126.90.244"><img src="https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E8%AF%95%E7%94%A8-Live%20Demo-10B981.svg" alt="在线试用 Live Demo" /></a>
+  <a href="https://www.infinitevo.cn/"><img src="https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E8%AF%95%E7%94%A8-Live%20Demo-10B981.svg" alt="在线试用 Live Demo" /></a>
 </p>
 
 <p align="center">
@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="http://112.126.90.244"><strong>在线试用</strong></a> ·
+  <a href="https://www.infinitevo.cn/"><strong>在线试用</strong></a> ·
   <a href="#为什么做-evocrew">项目灵感</a> ·
   <a href="#三层团队结构与工作流程">三层结构与运转方式</a> ·
   <a href="#基于-plane-打造的产品形态与特色功能">Plane 产品界面与功能</a> ·
@@ -67,7 +67,7 @@ EvoCrew 参照真实组织的协作方式，设计了清晰的**三层结构**�
 
 我们已基于开源项目管理工具 **[Plane](https://github.com/makeplane/plane)** 开发了完整的产品前端，现已开放**公网在线产品试用站**，让你像在现代项目管理工具里带一支真实团队一样，直观地与你的 AI 团队协作。
 
-> **在线产品试用已开放**：前往 **[http://112.126.90.244](http://112.126.90.244)**，输入任意邮箱免验证即可注册登录（附试用导览）。站点预置了由真实大模型团队完整交付的旗舰项目 **「近半年新品竞品分析」**（含泳道、DAG 波次、交付报告 Pages、SHA-256 资产与 Worker `SKILL.md` 档案），并支持新建个人私有项目在**安全模拟模式**下完整体验多波次并行规划、执行、交付报告与技能沉淀闭环（出于安全考虑，公网版暂不开放真实大模型与 Shell 执行；如需深度体验真实大模型全链路，欢迎通过 GitHub 或 `zixiang0324@foxmail.com` 联系）。
+> **在线产品试用已开放**：前往 **[https://www.infinitevo.cn/](https://www.infinitevo.cn/)**，输入任意邮箱免验证即可注册登录（附试用导览）。站点预置了由真实大模型团队完整交付的旗舰项目 **「近半年新品竞品分析」**（含泳道、DAG 波次、交付报告 Pages、SHA-256 资产与 Worker `SKILL.md` 档案），并支持新建个人私有项目在**安全模拟模式**下完整体验多波次并行规划、执行、交付报告与技能沉淀闭环（出于安全考虑，公网版暂不开放真实大模型与 Shell 执行；如需深度体验真实大模型全链路，欢迎通过 GitHub 或 `zixiang0324@foxmail.com` 联系）。
 
 ### 1. PM 接待需求、匹配团队并转接项目 Leader 细化规划
 
@@ -250,7 +250,7 @@ npm run demo         # 启动本地三服务，访问 http://127.0.0.1:4100
 
 - [x] **三层组织协作与自进化架构（v2.5）**：零预置按需招聘、分层个人记忆、段-级晋升、Worker 自主交接合岗、两层做梦与三维度运行时护栏（77 测试文件 / 673 用例全绿）。
 - [x] **基于 Plane 的产品集成与多视图体验**：Superagent PM 接待、Leader 需求沟通与附件上传、实时进展泳道、DAG 波次视图、数字团队广场与 Worker 个人档案。
-- [x] **开放基于 Plane 的在线产品试用页面**：已上线 **[http://112.126.90.244](http://112.126.90.244)**，支持免验证注册、浏览真实大模型交付的旗舰项目与安全模拟闭环体验。
+- [x] **开放基于 Plane 的在线产品试用页面**：已上线 **[https://www.infinitevo.cn/](https://www.infinitevo.cn/)**，支持免验证注册、浏览真实大模型交付的旗舰项目与安全模拟闭环体验。
 - [ ] **持续刷新 DeepResearch Bench 长程评测与 FACT 网页引用验真**：接入 `JINA_API_KEY` 补齐 FACT 验真并探索更强推理底座。
 - [ ] **自适应任务路由与更多可插拔搜索源**：对轻量任务自动匹配精简编排，补充 Tavily / Brave / Exa 搜索适配器。
 

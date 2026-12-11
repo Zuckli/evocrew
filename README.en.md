@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/PostgreSQL-17-336791.svg" alt="PostgreSQL 17" />
   <a href="./benchmarks/deepresearch-bench/README.md"><img src="https://img.shields.io/badge/DeepResearch%20Bench-56.37%25%20%233%20(deepseek--v4.1--flash)-6366F1.svg" alt="DeepResearch Bench 56.37% Rank #3" /></a>
   <a href="https://huggingface.co/spaces/muset-ai/DeepResearch-Bench-Leaderboard"><img src="https://img.shields.io/badge/%F0%9F%A4%97%20Leaderboard-Rank%20%233%20(GPT--5.5)-F59E0B.svg" alt="HuggingFace Leaderboard Rank #3" /></a>
-  <a href="http://112.126.90.244"><img src="https://img.shields.io/badge/Live%20Demo-Try%20Online-10B981.svg" alt="Live Demo — Try Online" /></a>
+  <a href="https://www.infinitevo.cn/"><img src="https://img.shields.io/badge/Live%20Demo-Try%20Online-10B981.svg" alt="Live Demo — Try Online" /></a>
 </p>
 
 <p align="center">
@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="http://112.126.90.244"><strong>Live Demo</strong></a> ·
+  <a href="https://www.infinitevo.cn/"><strong>Live Demo</strong></a> ·
   <a href="#why-evocrew">Inspiration</a> ·
   <a href="#three-tier-organization--how-it-works">How It Works</a> ·
   <a href="#product-experience-built-on-plane">Product UI (Plane)</a> ·
@@ -67,7 +67,7 @@ EvoCrew's harness isn't just a headless CLI loop—it was built from day one to 
 
 We built a full product interface on top of the open-source project management platform **[Plane](https://github.com/makeplane/plane)**, now open for hands-on exploration as a public trial, letting you manage AI teammates just like real colleagues in a modern workspace.
 
-> **Live Product Trial Is Open**: Visit **[http://112.126.90.244](http://112.126.90.244)** and sign up immediately with any email (no email verification needed) with a guided welcome tour. Browse a pre-seeded flagship project produced end-to-end by live LLMs (swimlanes, DAG waves, Pages delivery report, SHA-256 artifacts & Worker `SKILL.md` profiles), and create your own private trial projects using the built-in **safe simulation mode** to walk through multi-wave parallel planning, execution, delivery reports, and skill distillation. *(For security reasons, live LLM and shell execution are temporarily not open on the public server—contact us via GitHub or `zixiang0324@foxmail.com` for full live-LLM access.)*
+> **Live Product Trial Is Open**: Visit **[https://www.infinitevo.cn/](https://www.infinitevo.cn/)** and sign up immediately with any email (no email verification needed) with a guided welcome tour. Browse a pre-seeded flagship project produced end-to-end by live LLMs (swimlanes, DAG waves, Pages delivery report, SHA-256 artifacts & Worker `SKILL.md` profiles), and create your own private trial projects using the built-in **safe simulation mode** to walk through multi-wave parallel planning, execution, delivery reports, and skill distillation. *(For security reasons, live LLM and shell execution are temporarily not open on the public server—contact us via GitHub or `zixiang0324@foxmail.com` for full live-LLM access.)*
 
 ### 1. PM Intake, Team Matching & Direct Handoff to the Project Leader
 
@@ -250,7 +250,7 @@ For connecting live LLMs, integrating with open-source Plane, or running a multi
 
 - [x] **Three-Tier Self-Evolving Organization (v2.5)**: zero-preseed organic hiring, layered personal memory, tier promotions, peer-to-peer merge handovers, two-layer Team Dream, and 3D runtime guardrails (77 test files / 673 tests green).
 - [x] **Plane-Based Product Workspace**: Superagent PM intake, Leader requirements & file attachments, real-time progress swimlanes, DAG wave view, Digital Teams Plaza, and rich Worker profiles.
-- [x] **Hosted Live Product Trial Page**: live at **[http://112.126.90.244](http://112.126.90.244)** with instant sign-up, a pre-seeded live-LLM flagship showcase, interactive onboarding, and private safe-simulation projects.
+- [x] **Hosted Live Product Trial Page**: live at **[https://www.infinitevo.cn/](https://www.infinitevo.cn/)** with instant sign-up, a pre-seeded live-LLM flagship showcase, interactive onboarding, and private safe-simulation projects.
 - [ ] **Ongoing DeepResearch Bench & FACT Citation Verification**: complete live FACT verification (`JINA_API_KEY`) and evaluate stronger base reasoning models.
 - [ ] **Adaptive Routing & Pluggable Search Adapters**: auto-route lightweight tasks to lean workflows and add Tavily / Brave / Exa adapters.
 
